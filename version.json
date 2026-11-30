@@ -1,0 +1,22 @@
+{
+ "version": "2026.11.30.2014",
+ "dateien": {
+  "README.md": "f3e77999f6f1c227808356f15279ab72094c229c3b0d125c8352b40f7224740c",
+  "aktien_check.pyw": "513dcb2c852679708eaebad1e4386018e0ad638cb92b20ea78dfd49b2821e304",
+  "analyse.py": "50a79ca2f8be4cd0b296ab75465767d7c8b21a4d47f239338fc734ec42d8970a",
+  "app.py": "0c797354a298b0f2adbcb9aa7ce358395e596c86e321a9a50ffb73b84c305ea9",
+  "icon.ico": "d03cfe8e541c03d32b3a6830102e0adbaad78b6a1fc79314dac5ab049ea6fd21",
+  "icon.png": "b8be676db173c20c4b1f436795679242eb59428bbf00a4095065ab9fe5d04d8d",
+  "installieren.py": "1da6472fc84458bfe9e4807c68c02dc9aba11846586d5c8e1dd578a046bd23d1",
+  "installieren_mac.command": "e2d88b38f0e067f109dbb8ea7a7be5c2f7a8efbd975936d5af656d925ea9411a",
+  "installieren_windows.bat": "e41bcbabf7541521b642d786686b60153b166eeb2b1ee43781da7302cf2a4695",
+  "passwort_setzen.py": "e87209590c08984907d03faa7a5a2a3c571d4ed8d48285bcff58476893048840",
+  "requirements.txt": "1c782282e85a83ffb536bf9e770faf0a233f368a01ad9bba212dc1c190229acb",
+  "start_mac.command": "eb2e3dd7281b1ac14ef7ddb634235ff0448fe20554ded26921339b32ecf3b606",
+  "start_windows.bat": "2388580ef226879d0ba415c7577e8b65292a6471a3c8f0ee2df460ec548a993c",
+  "tagesupdate.py": "96cfa08dac69b16ba6d3408bae65d605170f2e9cbed40f29da81bb03bd681e91",
+  "updater.py": "cb610a0bc249418cda12da8a3a6dd36e4b93b5edaa856b449ce8937104ff749e",
+  "update_quelle.txt": "fcf4d284453c6c2271c4989936adc2790c24b8501cf925ad7febbddcafe6d8e8",
+  ".streamlit/config.toml": "b1489b3cbc6a7e6ae8321ccab8b3764e842824d1a5670286fca7f1eb3da8f878"
+ }
+}

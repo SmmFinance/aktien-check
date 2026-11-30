@@ -1,1 +1,56 @@
-# aktien-check
+# Analyse-Tool für Aktien und ETFs (v0.1)
+
+## Als App auf dem PC (einmal einrichten)
+1. Python 3 installieren (python.org). Unter Windows beim Installieren den Haken bei „Add Python to PATH“ setzen.
+2. Doppelklick auf `installieren_windows.bat` (Windows) bzw. `installieren_mac.command` (Mac).
+   Das installiert alles und legt das Symbol **Aktien-Check** auf den Desktop.
+3. Ab jetzt: Doppelklick auf **Aktien-Check**. Die App öffnet sich in einem eigenen Fenster.
+   Beim allerersten Start legst du dort dein Passwort fest. Fenster schließen beendet die App.
+
+Klappt der Start nicht, steht der Grund in `berichte/app_log.txt`.
+
+### Passwort
+- Ändern: `python passwort_setzen.py` ausführen und die App neu starten.
+- Gespeichert wird nur eine unumkehrbare Prüfsumme (Hash) in `.streamlit/secrets.toml`, nicht das Passwort selbst. Die Datei nicht weitergeben.
+- Passwort vergessen: `.streamlit/secrets.toml` löschen, beim nächsten Start fragt die App nach einem neuen.
+- Die App ist nur auf deinem eigenen Rechner erreichbar (localhost), nicht von anderen Geräten im WLAN.
+
+## Über Claude oder per Kommandozeile
+Schreib im Projekt einfach z.B. **„Analysiere SAP“** oder **„Hamster-Check“**.
+Claude führt dann das Skript aus, sucht die aktuelle Nachrichtenlage (Politik, Zinsen, China, Russland)
+und gibt dir den Bericht mit einer verständlichen Begründung. Das Tool läuft nur auf Abruf.
+
+Selbst ausführen geht auch (Python 3 und `pip install yfinance pandas numpy`):
+
+    python analyse.py SAP.DE --frei 1000
+    python analyse.py "Rheinmetall" --news -1
+    python analyse.py EXS3.DE
+    python analyse.py hamster
+
+## Wie das Ergebnis entsteht
+**Note (0–100) = nur die Kennzahlen.**
+Bei Aktien: Bewertung 25 % (KGV, PEG, EV/EBITDA, Free-Cashflow-Rendite), Profitabilität 20 %,
+Wachstum 20 %, Bilanz 15 %, Kurstrend 10 %, Analysten 10 %.
+Bei ETFs: Rendite 35 %, Risiko 30 %, Kurstrend 20 %, Fondsgröße 15 %.
+
+- ab 65: **Kaufkandidat** · 50 bis 64: **Beobachten** · unter 50: **Finger weg**
+
+**Markt-Ampel = das Umfeld, entscheidet über das Timing.**
+US-Zinsen, Angstbarometer VIX, Trend des Heimatmarkts, Ölpreis, dazu Abzüge für Handelskonflikt
+mit China, Russland/Energie und Zinsempfindlichkeit je nach Branche und Land.
+Mit `--news -2 … +2` fließt Claudes Einschätzung der aktuellen Nachrichten zur Hälfte ein.
+
+- Grün (ab 60): Umfeld unterstützt · Gelb (40–59): mit Limit kaufen · Rot (unter 40): eher warten
+
+**200-Tage-Linie = Trendfilter.**
+Schlusskurs über dem Durchschnitt der letzten 200 Schlusskurse: Kaufsignal. Darunter: nicht kaufen,
+bei Bestand Verkaufssignal. Ein Kaufkandidat unter der Linie wird zu **Warten auf Trend**.
+Kreuzt der Kurs die Linie oft, warnt das Tool und empfiehlt, nur freitags zu prüfen.
+
+## Geld
+- Mindestens 500 € pro Einzelposition. Mit `--frei <Betrag>` prüft das Tool, ob dein verfügbares Geld reicht.
+- Der ETF-Hamster läuft getrennt: `hamster` sagt, was gerade dran ist und wann gewechselt wird.
+
+Alle Schwellen stehen oben in `analyse.py` und lassen sich ändern.
+
+Daten: Yahoo Finance (kostenlos, teils lückenhaft). Keine Anlage- oder Steuerberatung.
