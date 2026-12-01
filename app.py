@@ -209,6 +209,11 @@ def lade_laufband():
     return A.laufband()
 
 
+@st.cache_data(ttl=6 * 3600, show_spinner=False)
+def lade_labor():
+    return A.labor_kurven()
+
+
 def letzter_screener():
     dateien = sorted(glob.glob(os.path.join(A.REPORT_DIR, "screener_*.json")))
     return (pd.read_json(dateien[-1]), os.path.basename(dateien[-1])[9:19]) if dateien else (None, None)
@@ -239,8 +244,9 @@ if band:
     md(f'<div class="band"><div class="lauf">{teile_}{teile_}</div></div>')
 md('<div class="hero">Ruhig entscheiden,<br><span class="gold">mit klaren Zahlen.</span></div>')
 
-tab_vorschlag, tab_analyse, tab_hamster, tab_info = st.tabs(
-    [":material/star: Vorschläge", ":material/query_stats: Analyse", ":material/event_repeat: ETF-Hamster", ":material/help: So funktioniert's"])
+tab_vorschlag, tab_analyse, tab_labor, tab_hamster, tab_info = st.tabs(
+    [":material/explore: Entdecken", ":material/query_stats: Analyse", ":material/science: Labor",
+     ":material/event_repeat: ETF-Hamster", ":material/help: So funktioniert's"])
 
 # ---------------------------------------------------------------- Vorschläge
 with tab_vorschlag:
@@ -412,6 +418,80 @@ with tab_analyse:
 
         md('<p class="small muted" style="margin-top:1rem">Grenzen: kostenlose Daten, Faustregel-Schwellen. Banken, Versicherer und '
            'junge Wachstumsfirmen passen schlecht ins Raster. Das Tool sagt keine Kurse voraus. Keine Anlageberatung.</p>')
+
+# ---------------------------------------------------------------- Labor
+with tab_labor:
+    md('<div class="eyebrow" style="margin-top:.3rem">Strategien im Vergleich</div>'
+       '<h2 style="margin:0 0 .4rem">Das <span class="gold">Labor</span></h2>'
+       '<p class="muted" style="margin:0 0 1.2rem">Wähle zwei Strategien und sieh, wie sich 100 € damit seit 2004 entwickelt hätten. '
+       'Vergangene Ergebnisse sagen nichts Sicheres über die Zukunft.</p>')
+    try:
+        with st.spinner("Rechne die Strategien nach …"):
+            K = lade_labor()
+    except Exception as err:
+        K = None
+        st.error(f"Die Kursdaten ließen sich gerade nicht laden ({type(err).__name__}). Bitte später noch einmal versuchen.")
+    if K is not None and len(K):
+        namen = list(A.LABOR_STRATEGIEN)
+        w1, w2, w3 = st.columns([1.2, 1.2, 1.4])
+        a_name = w1.selectbox("Strategie A", namen, index=namen.index("ETF-Hamster 2.0"))
+        b_name = w2.selectbox("Strategie B", namen, index=namen.index("DAX kaufen & halten"))
+        zr = w3.segmented_control("Zeitraum", ["Alles", "10 J.", "5 J.", "3 J.", "1 J."], default="Alles") or "Alles"
+        if zr != "Alles":
+            ab_ = K.index[-1] - pd.DateOffset(years=int(zr.split()[0]))
+            Kz = K[K.index >= ab_]
+        else:
+            Kz = K
+        Kz = Kz / Kz.iloc[0] * 100
+        farben = {a_name: C["gold"], b_name: C["mdax"]}
+        log = st.toggle("Logarithmische Skala", value=zr == "Alles", help="Bei langen Zeiträumen sind gleiche prozentuale Schritte dann gleich hoch.")
+        fig = go.Figure()
+        for n in dict.fromkeys([a_name, b_name]):
+            fig.add_trace(go.Scatter(x=Kz.index, y=Kz[n], name=n, line=dict(color=farben[n], width=2),
+                                     hovertemplate="%{y:,.0f}<extra>" + n + "</extra>"))
+        if log:
+            stufen = [v for v in (25, 50, 100, 200, 500, 1000, 2000, 5000, 10000)
+                      if Kz[[a_name, b_name]].min().min() / 1.6 <= v <= Kz[[a_name, b_name]].max().max() * 1.6]
+            fig.update_yaxes(type="log", tickvals=stufen, ticktext=[f"{v:,}".replace(",", ".") for v in stufen])
+        st.plotly_chart(chart_stil(fig, 380), width="stretch", config=CHART_CFG)
+
+        kart = st.columns(2)
+        for sp, n in zip(kart, [a_name, b_name]):
+            z = A.labor_kennzahlen(Kz[n])
+            text, gruppe = A.LABOR_STRATEGIEN[n]
+            werte = [("Rendite p.a.", A.fmt(z["rendite"], "pct")), ("Schwankung p.a.", A.fmt(z["vola"], "pct")),
+                     ("Größter Verlust", A.fmt(z["maxdd"], "pct")), ("Aus 1.000 € wurden", f'{A.fmt(z["endwert"], nk=0)} €')]
+            sp.markdown(f'<div class="card"><div class="eyebrow">{e(gruppe)}</div>'
+                        f'<h3 style="color:{farben[n]}">{e(n)}</h3><p class="small muted" style="margin:0 0 14px">{e(text)}</p>'
+                        f'<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px">'
+                        + "".join(f'<div><div class="eyebrow">{k}</div><div class="mono" style="font-size:1.3rem">{v}</div></div>' for k, v in werte)
+                        + '</div></div>', unsafe_allow_html=True)
+
+        st.write("")
+        st.markdown("### Rückschläge")
+        md('<p class="small muted" style="margin-top:-.4rem">Wie weit lag die Strategie jeweils unter ihrem bisherigen Höchststand? '
+           'Das zeigt, wie viel Nerven sie gekostet hätte.</p>')
+        fig2 = go.Figure()
+        for n in dict.fromkeys([a_name, b_name]):
+            dd = (Kz[n] / Kz[n].cummax() - 1) * 100
+            fig2.add_trace(go.Scatter(x=dd.index, y=dd, name=n, line=dict(color=farben[n], width=1.4),
+                                      hovertemplate="%{y:.1f} %<extra>" + n + "</extra>"))
+        fig2.update_yaxes(ticksuffix=" %")
+        st.plotly_chart(chart_stil(fig2, 220), width="stretch", config=CHART_CFG)
+
+        st.markdown("### Alle Strategien im gewählten Zeitraum")
+        zeilen = ""
+        tab = sorted(((n, A.labor_kennzahlen(Kz[n])) for n in namen), key=lambda x: -(x[1]["rendite"] or -9))
+        for n, z in tab:
+            mark = f' style="color:{farben[n]}"' if n in farben else ""
+            zeilen += (f'<tr><td{mark}><b>{e(n)}</b><br><span class="small muted">{e(A.LABOR_STRATEGIEN[n][1])}</span></td>'
+                       f'<td class="mono">{A.fmt(z["rendite"], "pct")}</td><td class="mono">{A.fmt(z["vola"], "pct")}</td>'
+                       f'<td class="mono">{A.fmt(z["maxdd"], "pct")}</td><td class="mono">{A.fmt(z["endwert"], nk=0)} €</td></tr>')
+        md(f'<div class="card" style="padding:6px 8px;overflow-x:auto"><table class="rank"><tr><th>Strategie</th><th>Rendite p.a.</th>'
+           f'<th>Schwankung</th><th>Größter Verlust</th><th>Aus 1.000 €</th></tr>{zeilen}</table></div>')
+        md(f'<p class="small muted" style="margin-top:.8rem">Daten {K.index[0]:%m/%Y} bis {K.index[-1]:%d.%m.%Y} von Yahoo Finance. '
+           'Vereinfacht: keine Kosten, keine Steuern, kein Zins auf Bargeld. DAX und MDAX enthalten Dividenden, S&P 500 und Nasdaq 100 nicht '
+           '(und sind in Dollar gerechnet). Häufiges Handeln wie bei Mad Monday kostet in echt deutlich mehr. Keine Anlageberatung.</p>')
 
 # ---------------------------------------------------------------- Hamster
 with tab_hamster:

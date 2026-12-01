@@ -604,6 +604,106 @@ def screener(gruppen=None, pause=0.3, fortschritt=None):
     return df
 
 
+# ---------------------------------------------------------------- Labor: Strategien vergleichen
+# Jede Strategie als Wertentwicklung pro Handelstag (Start = 100). Vereinfacht: keine Kosten, keine Steuern,
+# kein Zins auf Bargeld. Gold in Euro (Goldpreis / EUR-USD). Daten ab 2004 (EUR-USD bei Yahoo erst ab Ende 2003).
+LABOR_START = "2004-01-01"
+LABOR_TICKER = {"DAX": "^GDAXI", "MDAX": "^MDAXI", "SP500": "^GSPC", "NDX": "^NDX", "GOLD_USD": "GC=F", "EURUSD": "EURUSD=X"}
+
+# Name -> (Kurzbeschreibung, Gruppe)
+LABOR_STRATEGIEN = {
+    "ETF-Hamster 2.0": ("Jan–Jul MDAX, Aug–Sep Gold, Okt–Dez DAX. Gewechselt wird zum Monatsanfang.", "Saisonal"),
+    "Rotation MDAX/Gold/DAX": ("Jan–Jun MDAX, Jul–Aug Gold, Sep–Dez DAX. Variante des Hamsters mit früherem Wechsel.", "Saisonal"),
+    "Sell in May (DAX)": ("Nov–Apr im DAX, Mai–Okt in bar. Die bekannte Börsenregel.", "Saisonal"),
+    "200-Tage-Linie (DAX)": ("Im DAX, solange er am Vortag über seiner 200-Tage-Linie schloss, sonst in bar.", "Trend"),
+    "200-Tage-Linie (S&P 500)": ("Im S&P 500, solange er am Vortag über seiner 200-Tage-Linie schloss, sonst in bar.", "Trend"),
+    "Mad Monday (S&P 500)": ("Nur von Montag- bis Donnerstagabend im S&P 500, sonst in bar.", "Wochentag"),
+    "Hexensabbat (DAX)": ("Nur in der Woche vor dem großen Verfall (Mär, Jun, Sep, Dez) von Mo- bis Do-Abend im DAX.", "Kalender"),
+    "DAX kaufen & halten": ("Einmal kaufen und liegen lassen.", "Vergleich"),
+    "MDAX kaufen & halten": ("Einmal kaufen und liegen lassen.", "Vergleich"),
+    "S&P 500 kaufen & halten": ("Einmal kaufen und liegen lassen (Kursindex in Dollar).", "Vergleich"),
+    "Nasdaq 100 kaufen & halten": ("Einmal kaufen und liegen lassen (Kursindex in Dollar).", "Vergleich"),
+    "Gold kaufen & halten": ("Gold in Euro, einmal kaufen und liegen lassen.", "Vergleich"),
+}
+
+
+def labor_kurse(start=LABOR_START):
+    d = yf.download(list(LABOR_TICKER.values()), start=start, progress=False, auto_adjust=True)["Close"]
+    d = d.rename(columns={v: k for k, v in LABOR_TICKER.items()})
+    d = d.ffill().dropna()
+    d["GOLD"] = d["GOLD_USD"] / d["EURUSD"]
+    d.index = pd.to_datetime(d.index).tz_localize(None)
+    return d[["DAX", "MDAX", "SP500", "NDX", "GOLD"]]
+
+
+def _labor_dritter_freitag(j, m):
+    d = pd.Timestamp(j, m, 1)
+    return d + pd.Timedelta(days=(4 - d.weekday()) % 7 + 14)
+
+
+def labor_renditen(k):
+    """Tägliche Renditen aller Strategien als DataFrame."""
+    r = k.pct_change().fillna(0.0)
+    monat = r.index.month
+    out = {}
+
+    wahl = np.where(monat <= 7, "MDAX", np.where(monat <= 9, "GOLD", "DAX"))
+    out["ETF-Hamster 2.0"] = pd.Series([r.iloc[i][w] for i, w in enumerate(wahl)], index=r.index)
+    wahl = np.where(monat <= 6, "MDAX", np.where(monat <= 8, "GOLD", "DAX"))
+    out["Rotation MDAX/Gold/DAX"] = pd.Series([r.iloc[i][w] for i, w in enumerate(wahl)], index=r.index)
+    out["Sell in May (DAX)"] = r["DAX"].where((monat >= 11) | (monat <= 4), 0.0)
+
+    for name, col in [("200-Tage-Linie (DAX)", "DAX"), ("200-Tage-Linie (S&P 500)", "SP500")]:
+        drin = (k[col] > k[col].rolling(200).mean()).shift(1).fillna(False).astype(bool)
+        out[name] = r[col].where(drin, 0.0)
+
+    # Mad Monday: Renditen von Di, Mi, Do (= Montagabend bis Donnerstagabend)
+    out["Mad Monday (S&P 500)"] = r["SP500"].where(r.index.weekday.isin([1, 2, 3]), 0.0)
+
+    # Hexensabbat: Di, Mi, Do der Woche des dritten Freitags im Quartalsendmonat
+    tage = pd.Series(False, index=r.index)
+    for j in range(r.index[0].year, r.index[-1].year + 1):
+        for m in (3, 6, 9, 12):
+            fr = _labor_dritter_freitag(j, m)
+            tage[(r.index > fr - pd.Timedelta(days=4)) & (r.index <= fr - pd.Timedelta(days=1))] = True
+    out["Hexensabbat (DAX)"] = r["DAX"].where(tage, 0.0)
+
+    for name, col in [("DAX kaufen & halten", "DAX"), ("MDAX kaufen & halten", "MDAX"), ("S&P 500 kaufen & halten", "SP500"),
+                      ("Nasdaq 100 kaufen & halten", "NDX"), ("Gold kaufen & halten", "GOLD")]:
+        out[name] = r[col]
+    return pd.DataFrame(out)[list(LABOR_STRATEGIEN)]
+
+
+def labor_kurven(start=LABOR_START):
+    """Wertentwicklung aller Strategien (Start = 100), täglich."""
+    r = labor_renditen(labor_kurse(start))
+    return (1 + r).cumprod() * 100
+
+
+def labor_kennzahlen(kurve):
+    """Rendite p.a., Schwankung p.a., größter Verlust, Endwert aus 1.000 €."""
+    k = kurve.dropna()
+    if len(k) < 3:
+        return dict(rendite=None, vola=None, maxdd=None, endwert=None, jahre=0)
+    jahre = (k.index[-1] - k.index[0]).days / 365.25
+    r = k.pct_change().dropna()
+    return dict(rendite=float((k.iloc[-1] / k.iloc[0]) ** (1 / max(jahre, 0.01)) - 1),
+                vola=float(r.std() * np.sqrt(252)),
+                maxdd=float((k / k.cummax() - 1).min()),
+                endwert=float(1000 * k.iloc[-1] / k.iloc[0]), jahre=jahre)
+
+
+def labor_web(k):
+    """Wöchentliche Werte als kompaktes JSON für die iPad-Seite."""
+    w = k.resample("W-FRI").last().dropna()
+    w.index = [min(d, k.index[-1]) for d in w.index]  # letzte Woche: echtes Datum statt kommendem Freitag
+    return dict(dates=[d.strftime("%Y-%m-%d") for d in w.index],
+                werte={n: [round(float(v), 2) for v in w[n]] for n in w.columns},
+                info={n: dict(text=t, gruppe=g) for n, (t, g) in LABOR_STRATEGIEN.items()},
+                stand=dt.date.today().strftime("%d.%m.%Y"))
+
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Analyse-Tool für Aktien und ETFs")
     ap.add_argument("ziel", help="Ticker (z.B. SAP.DE), Firmenname oder 'hamster'")

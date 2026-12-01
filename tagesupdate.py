@@ -124,6 +124,14 @@ def markt_text(df, beispiel):
     return dict(ampel=ampel, text=rat + (" (" + ", ".join(teile) + ")" if teile else ""))
 
 
+def labor_daten():
+    try:
+        return A.labor_web(A.labor_kurven())
+    except Exception as e:  # Yahoo-Aussetzer: Seite funktioniert dann ohne Labor
+        print("  Labor übersprungen:", e, flush=True)
+        return None
+
+
 def paket():
     ziel = os.path.join(ORDNER, "Aktien-Check.zip")
     with zipfile.ZipFile(ziel, "w", zipfile.ZIP_DEFLATED) as z:
@@ -171,7 +179,7 @@ def main():
                      abstand=None if z["abstand_200"] is None else round(float(z["abstand_200"]), 3),
                      kurs=z["kurs"], waehrung=z["waehrung"]) for z in df.to_dict("records")]
     out = dict(stand=heute.strftime("%d.%m.%Y"), titel=daten, hamster=hamster, screener=screener, vorschlag=fav,
-               markt=markt_text(df, beispiel), laufband=A.laufband(),
+               markt=markt_text(df, beispiel), laufband=A.laufband(), labor=labor_daten(),
                regeln=dict(kauf=A.SCHWELLE_KAUF, beob=A.SCHWELLE_BEOBACHTEN, gruen=A.AMPEL_GRUEN, gelb=A.AMPEL_GELB,
                            minpos=A.MIN_POSITION_EUR))
     os.makedirs(WEB, exist_ok=True)
