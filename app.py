@@ -420,6 +420,14 @@ with tab_analyse:
            'junge Wachstumsfirmen passen schlecht ins Raster. Das Tool sagt keine Kurse voraus. Keine Anlageberatung.</p>')
 
 # ---------------------------------------------------------------- Labor
+def pz(x):
+    """Prozentzahl grün wenn positiv, rot wenn negativ."""
+    if x is None:
+        return "–"
+    farbe = C["good"] if x > 0 else C["bad"] if x < 0 else C["fg"]
+    return f'<span style="color:{farbe}">{"+" if x > 0 else ""}{A.fmt(x, "pct")}</span>'
+
+
 with tab_labor:
     md('<div class="eyebrow" style="margin-top:.3rem">Strategien im Vergleich</div>'
        '<h2 style="margin:0 0 .4rem">Das <span class="gold">Labor</span></h2>'
@@ -459,8 +467,8 @@ with tab_labor:
         for sp, n in zip(kart, [a_name, b_name]):
             z = A.labor_kennzahlen(Kz[n])
             text, gruppe = A.LABOR_STRATEGIEN[n]
-            werte = [("Rendite p.a.", A.fmt(z["rendite"], "pct")), ("Schwankung p.a.", A.fmt(z["vola"], "pct")),
-                     ("Größter Verlust", A.fmt(z["maxdd"], "pct")), ("Aus 1.000 € wurden", f'{A.fmt(z["endwert"], nk=0)} €')]
+            werte = [("Rendite p.a.", pz(z["rendite"])), ("Schwankung p.a.", A.fmt(z["vola"], "pct")),
+                     ("Größter Verlust", pz(z["maxdd"])), ("Aus 1.000 € wurden", f'{A.fmt(z["endwert"], nk=0)} €')]
             sp.markdown(f'<div class="card"><div class="eyebrow">{e(gruppe)}</div>'
                         f'<h3 style="color:{farben[n]}">{e(n)}</h3><p class="small muted" style="margin:0 0 14px">{e(text)}</p>'
                         f'<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px">'
@@ -485,8 +493,8 @@ with tab_labor:
         for n, z in tab:
             mark = f' style="color:{farben[n]}"' if n in farben else ""
             zeilen += (f'<tr><td{mark}><b>{e(n)}</b><br><span class="small muted">{e(A.LABOR_STRATEGIEN[n][1])}</span></td>'
-                       f'<td class="mono">{A.fmt(z["rendite"], "pct")}</td><td class="mono">{A.fmt(z["vola"], "pct")}</td>'
-                       f'<td class="mono">{A.fmt(z["maxdd"], "pct")}</td><td class="mono">{A.fmt(z["endwert"], nk=0)} €</td></tr>')
+                       f'<td class="mono">{pz(z["rendite"])}</td><td class="mono">{A.fmt(z["vola"], "pct")}</td>'
+                       f'<td class="mono">{pz(z["maxdd"])}</td><td class="mono">{A.fmt(z["endwert"], nk=0)} €</td></tr>')
         md(f'<div class="card" style="padding:6px 8px;overflow-x:auto"><table class="rank"><tr><th>Strategie</th><th>Rendite p.a.</th>'
            f'<th>Schwankung</th><th>Größter Verlust</th><th>Aus 1.000 €</th></tr>{zeilen}</table></div>')
         md(f'<p class="small muted" style="margin-top:.8rem">Daten {K.index[0]:%m/%Y} bis {K.index[-1]:%d.%m.%Y} von Yahoo Finance. '
