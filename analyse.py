@@ -493,6 +493,28 @@ STEUER_HINWEISE = [
 ]
 
 
+
+LAUFBAND = [("DAX", "^GDAXI"), ("MDAX", "^MDAXI"), ("EURO STOXX 50", "^STOXX50E"), ("S&P 500", "^GSPC"),
+            ("NASDAQ 100", "^NDX"), ("GOLD", "GC=F"), ("BRENT", "BZ=F"), ("EUR/USD", "EURUSD=X")]
+
+
+def laufband():
+    """Letzter Stand und Tagesveränderung der wichtigsten Märkte für das Kurs-Laufband."""
+    try:
+        d = yf.download([t for _, t in LAUFBAND], period="10d", progress=False, auto_adjust=True)["Close"]
+    except Exception:
+        return []
+    out = []
+    for name, t in LAUFBAND:
+        try:
+            c = d[t].dropna()
+            if len(c) >= 2:
+                out.append(dict(name=name, kurs=float(c.iloc[-1]), veraenderung=float(c.iloc[-1] / c.iloc[-2] - 1)))
+        except Exception:
+            pass
+    return out
+
+
 def hamster_status(heute=None):
     heute = heute or dt.date.today()
     phase = next(k for k, v in HAMSTER.items() if heute.month in v["monate"])

@@ -171,7 +171,7 @@ def main():
                      abstand=None if z["abstand_200"] is None else round(float(z["abstand_200"]), 3),
                      kurs=z["kurs"], waehrung=z["waehrung"]) for z in df.to_dict("records")]
     out = dict(stand=heute.strftime("%d.%m.%Y"), titel=daten, hamster=hamster, screener=screener, vorschlag=fav,
-               markt=markt_text(df, beispiel),
+               markt=markt_text(df, beispiel), laufband=A.laufband(),
                regeln=dict(kauf=A.SCHWELLE_KAUF, beob=A.SCHWELLE_BEOBACHTEN, gruen=A.AMPEL_GRUEN, gelb=A.AMPEL_GELB,
                            minpos=A.MIN_POSITION_EUR))
     os.makedirs(WEB, exist_ok=True)

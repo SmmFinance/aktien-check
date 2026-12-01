@@ -1,10 +1,10 @@
 {
- "version": "2026.11.30.2121",
+ "version": "2026.12.01.1648",
  "dateien": {
   "README.md": "f3e77999f6f1c227808356f15279ab72094c229c3b0d125c8352b40f7224740c",
   "aktien_check.pyw": "513dcb2c852679708eaebad1e4386018e0ad638cb92b20ea78dfd49b2821e304",
-  "analyse.py": "50a79ca2f8be4cd0b296ab75465767d7c8b21a4d47f239338fc734ec42d8970a",
-  "app.py": "c3cfd3614983a0ed469cc4220182003b1fd51f4f4fb2124ff20dd58bebb9301f",
+  "analyse.py": "b8f0afbac6279baeca6a538e5153169004a0197dc8d4c8f9784a78fb6be91acd",
+  "app.py": "b17a7a6843c750a427d7efd872ab4690cbbb4c167a76d7aa2e4696939116c5d9",
   "icon.ico": "d03cfe8e541c03d32b3a6830102e0adbaad78b6a1fc79314dac5ab049ea6fd21",
   "icon.png": "b8be676db173c20c4b1f436795679242eb59428bbf00a4095065ab9fe5d04d8d",
   "installieren.py": "1da6472fc84458bfe9e4807c68c02dc9aba11846586d5c8e1dd578a046bd23d1",
@@ -14,9 +14,9 @@
   "requirements.txt": "1c782282e85a83ffb536bf9e770faf0a233f368a01ad9bba212dc1c190229acb",
   "start_mac.command": "eb2e3dd7281b1ac14ef7ddb634235ff0448fe20554ded26921339b32ecf3b606",
   "start_windows.bat": "2388580ef226879d0ba415c7577e8b65292a6471a3c8f0ee2df460ec548a993c",
-  "tagesupdate.py": "96cfa08dac69b16ba6d3408bae65d605170f2e9cbed40f29da81bb03bd681e91",
+  "tagesupdate.py": "6e408e80a813acdccfd124283fcc968f9b24135f7aa7daf068c61df241633529",
   "updater.py": "cb610a0bc249418cda12da8a3a6dd36e4b93b5edaa856b449ce8937104ff749e",
   "update_quelle.txt": "fcf4d284453c6c2271c4989936adc2790c24b8501cf925ad7febbddcafe6d8e8",
-  ".streamlit/config.toml": "663cbee20b8143c3fc8cda9821fe933fd438d47a169db1015ed23b8b04f668ea"
+  ".streamlit/config.toml": "355fa2eae6b8cde74a905833a0dbb2ab09d7dbc045b603237e37b3418eddeba7"
  }
 }

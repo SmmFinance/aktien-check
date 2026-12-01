@@ -17,61 +17,83 @@ st.set_page_config(page_title="Aktien-Check", page_icon="icon.png" if os.path.ex
                    layout="wide", initial_sidebar_state="expanded")
 
 # ---------------------------------------------------------------- Design
-# Farben wie auf der iPad-Seite: ruhiges Grau-Blau, ein Akzent, Ampelfarben nur für Bewertungen
-C = dict(bg="#f4f6f9", panel="#ffffff", fg="#1b2230", muted="#5d6676", line="#e1e5ec", grid="#edf0f4",
-         accent="#2f5bd3", good="#23885a", warn="#c08a00", bad="#c94040", orange="#d9731a",
-         goodbg="#e3f3ea", warnbg="#fbf1d6", badbg="#f8e1e1", orangebg="#fbe9d8", gold="#c9971a", dax="#2b3245")
+# Dunkles Navy, Gold als Akzent, Serifenschrift für Überschriften, Monospace für Zahlen und Labels
+C = dict(bg="#0a1120", panel="#0f1828", fg="#ece6d8", muted="#8a93a6", line="#223049", grid="#18233a",
+         accent="#c9a45c", good="#5fb98c", warn="#d9aa45", bad="#e0766d", orange="#e38d50",
+         goodbg="rgba(95,185,140,.10)", warnbg="rgba(217,170,69,.10)", badbg="rgba(224,118,109,.10)",
+         orangebg="rgba(227,141,80,.10)", mutedbg="rgba(138,147,166,.10)", gold="#c9a45c", dax="#c9cfdb", mdax="#7f9bd6")
 URTEIL = {"KAUFKANDIDAT": ("good", "Kaufkandidat"), "BEOBACHTEN": ("warn", "Beobachten"), "FINGER WEG": ("bad", "Finger weg"),
           "ZU WENIG DATEN": ("muted", "Zu wenig Daten"), "WARTEN AUF TREND": ("orange", "Warten auf Trend")}
 AMPEL = {"GRÜN": "good", "GELB": "warn", "ROT": "bad"}
-PHASE = {"MDAX": C["accent"], "GOLD": C["gold"], "DAX": C["dax"]}
-FONT = "IBM Plex Sans, system-ui, sans-serif"
+PHASE = {"MDAX": C["mdax"], "GOLD": C["gold"], "DAX": C["dax"]}
+FONT = "Jost, system-ui, sans-serif"
+SERIF = "'Cormorant Garamond', Georgia, serif"
+MONO = "'IBM Plex Mono', ui-monospace, monospace"
 
 st.markdown(f"""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Space+Grotesk:wght@500;700&display=swap');
-.stApp, .stApp p, .stApp li, .stApp label, .stApp input, .stApp button, .stApp td, .stApp th {{ font-family: {FONT} !important; }}
-.stApp {{ background: {C['bg']}; }}
+@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Jost:wght@300;400;500&family=IBM+Plex+Mono:wght@400;500&display=swap');
+.stApp, .stApp p, .stApp li, .stApp input, .stApp td {{ font-family: {FONT} !important; font-weight: 300; }}
+.stApp b, .stApp strong {{ font-weight: 500; }}
+.stApp label, .stApp button, .stApp th, .stTabs [data-baseweb="tab"] p {{ font-family: {MONO} !important; }}
+.stApp {{ background: {C['bg']}; background-image: linear-gradient({C['grid']}55 1px, transparent 1px), linear-gradient(90deg, {C['grid']}55 1px, transparent 1px); background-size: 64px 64px; }}
 #MainMenu, footer, header [data-testid="stToolbar"], [data-testid="stDecoration"] {{ visibility: hidden; }}
-.block-container {{ padding-top: 1.6rem; max-width: 1240px; }}
-.stApp h1, .stApp h2, .stApp h3, .stApp h4, .titel {{ font-family: 'Space Grotesk', {FONT} !important; letter-spacing: -0.01em; color: {C['fg']}; }}
-.stApp .mono, .stApp .mono * {{ font-family: 'IBM Plex Mono', monospace !important; }}
-.fav {{ min-height: 320px; }}
+header[data-testid="stHeader"] {{ background: transparent; }}
+.block-container {{ padding-top: 1.2rem; max-width: 1240px; }}
+.stApp h1, .stApp h2, .stApp h3, .stApp h4, .titel {{ font-family: {SERIF} !important; font-weight: 500 !important; letter-spacing: 0; color: {C['fg']}; }}
+.stApp h2 {{ font-size: 2.1rem; }} .stApp h3 {{ font-size: 1.55rem; }}
+.gold {{ color: {C['gold']} !important; font-style: italic; }}
+.stApp .mono, .stApp .mono * {{ font-family: {MONO} !important; }}
+.fav {{ min-height: 420px; }}
 section[data-testid="stSidebar"] {{ background: {C['panel']}; border-right: 1px solid {C['line']}; }}
-.stTabs [data-baseweb="tab-list"] {{ gap: 4px; border-bottom: 1px solid {C['line']}; }}
-.stTabs [data-baseweb="tab"] {{ padding: 10px 16px; font-weight: 500; }}
-.stTabs [aria-selected="true"] {{ color: {C['fg']}; }}
-div[data-testid="stExpander"] {{ background: {C['panel']}; border: 1px solid {C['line']}; border-radius: 12px; }}
-.stButton button, .stFormSubmitButton button {{ border-radius: 10px; font-weight: 600; }}
-.card {{ background: {C['panel']}; border: 1px solid {C['line']}; border-radius: 14px; padding: 18px 20px; height: 100%; }}
-.card h3 {{ margin: 0 0 4px; font-size: 1.1rem; }}
-.eyebrow {{ font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: {C['muted']}; font-weight: 600; }}
-.mono {{ font-family: 'IBM Plex Mono', monospace; font-variant-numeric: tabular-nums; }}
+section[data-testid="stSidebar"] label p {{ font-size: .72rem; letter-spacing: .16em; text-transform: uppercase; color: {C['muted']}; }}
+.stTabs [data-baseweb="tab-list"] {{ gap: 6px; border-bottom: 1px solid {C['line']}; }}
+.stTabs [role="tab"] {{ padding: 12px 16px; }}
+.stTabs [role="tab"] p, .stTabs [role="tab"] [data-testid="stMarkdownContainer"] p {{ font-family: {MONO} !important; font-size: .74rem; letter-spacing: .18em; text-transform: uppercase; }}
+.stTabs [role="tab"][aria-selected="true"] p {{ color: {C['gold']}; }}
+.stTabs [data-baseweb="tab-highlight"] {{ background: {C['gold']}; }}
+div[data-testid="stExpander"] {{ background: {C['panel']}; border: 1px solid {C['line']}; border-radius: 2px; }}
+.stButton button, .stFormSubmitButton button {{ border-radius: 2px; font-size: .76rem; letter-spacing: .16em; text-transform: uppercase; padding: .6rem 1.1rem; }}
+.stButton button p, .stFormSubmitButton button p {{ font-family: {MONO} !important; font-size: .76rem; }}
+.stFormSubmitButton button[kind="primaryFormSubmit"], .stButton button[kind="primary"] {{ background: {C['gold']}; border-color: {C['gold']}; color: {C['bg']}; }}
+.card {{ background: {C['panel']}; border: 1px solid {C['line']}; border-radius: 2px; padding: 22px 24px; height: 100%; }}
+.card h3 {{ margin: 0 0 4px; font-size: 1.45rem; line-height: 1.15; }}
+.eyebrow {{ font-family: {MONO}; font-size: .68rem; letter-spacing: .2em; text-transform: uppercase; color: {C['muted']}; font-weight: 400; }}
+.mono {{ font-family: {MONO}; font-variant-numeric: tabular-nums; }}
 .muted {{ color: {C['muted']}; }}
-.small {{ font-size: .86rem; }}
-.pill {{ display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: .8rem; font-weight: 600; }}
-.dot {{ width: 9px; height: 9px; border-radius: 50%; display: inline-block; }}
-.topbar {{ display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 6px; }}
-.topbar h1 {{ font-size: 1.7rem; margin: 0; padding: 0; }}
-.verdict {{ border-radius: 14px; padding: 18px 22px; border: 1px solid; }}
-.verdict .titel {{ font-family: 'Space Grotesk', {FONT}; font-size: 1.7rem; font-weight: 700; line-height: 1.1; }}
-.kpis {{ display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; }}
-.kpi {{ background: {C['panel']}; border: 1px solid {C['line']}; border-radius: 12px; padding: 12px 14px; }}
-.kpi .v {{ font-family: 'IBM Plex Mono', monospace; font-size: 1.25rem; font-weight: 500; }}
-.kpi .k {{ font-size: .8rem; color: {C['muted']}; }}
-.bar {{ display: grid; grid-template-columns: 170px minmax(0,1fr) 44px; gap: 12px; align-items: center; padding: 7px 0; border-bottom: 1px solid {C['grid']}; }}
-.track {{ height: 10px; background: {C['grid']}; border-radius: 6px; overflow: hidden; }}
-.track span {{ display: block; height: 100%; border-radius: 6px; }}
-.rank {{ width: 100%; border-collapse: collapse; font-size: .92rem; }}
-.rank th {{ text-align: left; font-size: .75rem; letter-spacing: .06em; text-transform: uppercase; color: {C['muted']}; font-weight: 600; padding: 8px 10px; border-bottom: 1px solid {C['line']}; }}
-.rank td {{ padding: 9px 10px; border-bottom: 1px solid {C['grid']}; vertical-align: middle; }}
-.rank tr:hover td {{ background: {C['bg']}; }}
-.year {{ display: grid; grid-template-columns: repeat(12, minmax(0,1fr)); gap: 3px; position: relative; margin: 28px 0 10px; }}
-.year div {{ height: 46px; display: flex; align-items: center; justify-content: center; font-size: .8rem; color: #fff; border-radius: 4px; }}
-.today {{ position: absolute; top: -24px; bottom: -4px; width: 3px; background: {C['bad']}; border-radius: 2px; }}
-.today span {{ position: absolute; top: -2px; left: 7px; font-size: .75rem; color: {C['bad']}; white-space: nowrap; font-weight: 600; }}
-.signal {{ border-radius: 12px; padding: 12px 16px; border: 1px solid; }}
-@media (max-width: 800px) {{ .kpis {{ grid-template-columns: repeat(2, minmax(0,1fr)); }} .bar {{ grid-template-columns: 120px minmax(0,1fr) 36px; }} }}
+.small {{ font-size: .88rem; }}
+.pill {{ display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px; border: 1px solid; border-radius: 2px; font-family: {MONO}; font-size: .68rem; letter-spacing: .14em; text-transform: uppercase; white-space: nowrap; }}
+.dot {{ width: 7px; height: 7px; border-radius: 50%; display: inline-block; }}
+.topbar {{ display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid {C['line']}; }}
+.marke {{ font-family: {SERIF}; font-size: 1.45rem; letter-spacing: .3em; line-height: 1.25; text-transform: uppercase; color: {C['fg']}; }}
+.marke span {{ color: {C['gold']}; }}
+.band {{ overflow: hidden; border-bottom: 1px solid {C['line']}; background: {C['panel']}cc; margin: 0 0 22px; white-space: nowrap; }}
+.band .lauf {{ display: inline-flex; animation: lauf 60s linear infinite; }}
+.band:hover .lauf {{ animation-play-state: paused; }}
+.band .it {{ font-family: {MONO}; font-size: .8rem; letter-spacing: .08em; padding: 10px 28px; border-right: 1px solid {C['line']}; }}
+@keyframes lauf {{ from {{ transform: translateX(0); }} to {{ transform: translateX(-50%); }} }}
+@media (prefers-reduced-motion: reduce) {{ .band .lauf {{ animation: none; }} }}
+.hero {{ font-family: {SERIF}; font-size: 3.1rem; line-height: 1.05; font-weight: 400; margin: .2rem 0 .3rem; color: {C['fg']}; }}
+.verdict {{ padding: 22px 26px; border: 1px solid; border-radius: 2px; }}
+.verdict .titel {{ font-variant-numeric: lining-nums; font-family: {SERIF}; font-size: 2.3rem; font-style: italic; font-weight: 500; line-height: 1.05; }}
+.kpis {{ display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 14px; }}
+.kpi {{ background: {C['panel']}; border: 1px solid {C['line']}; border-radius: 2px; padding: 18px 20px; }}
+.kpi .v {{ font-variant-numeric: lining-nums; font-family: {SERIF}; font-size: 2.1rem; font-weight: 500; line-height: 1.1; margin: 8px 0 2px; }}
+.kpi .k {{ font-family: {MONO}; font-size: .66rem; letter-spacing: .18em; text-transform: uppercase; color: {C['muted']}; }}
+.kpi .u {{ font-size: .85rem; color: {C['muted']}; }}
+.bar {{ display: grid; grid-template-columns: 180px minmax(0,1fr) 44px; gap: 14px; align-items: center; padding: 9px 0; border-bottom: 1px solid {C['grid']}; }}
+.track {{ height: 4px; background: {C['grid']}; overflow: hidden; }}
+.track span {{ display: block; height: 100%; }}
+.rank {{ width: 100%; border-collapse: collapse; font-size: .95rem; }}
+.rank th {{ text-align: left; font-family: {MONO}; font-size: .66rem; letter-spacing: .18em; text-transform: uppercase; color: {C['muted']}; font-weight: 400; padding: 10px 12px; border-bottom: 1px solid {C['line']}; }}
+.rank td {{ padding: 11px 12px; border-bottom: 1px solid {C['grid']}; vertical-align: middle; }}
+.rank tr:hover td {{ background: {C['grid']}88; }}
+.year {{ display: grid; grid-template-columns: repeat(12, minmax(0,1fr)); gap: 2px; position: relative; margin: 30px 0 12px; }}
+.year div {{ height: 46px; display: flex; align-items: center; justify-content: center; font-family: {MONO}; font-size: .72rem; letter-spacing: .1em; color: {C['bg']}; }}
+.today {{ position: absolute; top: -26px; bottom: -4px; width: 2px; background: {C['fg']}; }}
+.today span {{ position: absolute; top: -3px; left: 7px; font-family: {MONO}; font-size: .66rem; letter-spacing: .16em; text-transform: uppercase; color: {C['fg']}; white-space: nowrap; }}
+.signal {{ padding: 14px 18px; border: 1px solid; border-radius: 2px; }}
+@media (max-width: 800px) {{ .kpis {{ grid-template-columns: repeat(2, minmax(0,1fr)); }} .bar {{ grid-template-columns: 120px minmax(0,1fr) 36px; }} .hero {{ font-size: 2.3rem; }} }}
 </style>
 """, unsafe_allow_html=True)
 
@@ -81,7 +103,7 @@ def e(x):
 
 
 def pill(text, farbe):
-    return (f'<span class="pill" style="background:{C.get(farbe + "bg", C["grid"])};color:{C[farbe]}">'
+    return (f'<span class="pill" style="background:{C.get(farbe + "bg", C["grid"])};color:{C[farbe]};border-color:{C[farbe]}55">'
             f'<span class="dot" style="background:{C[farbe]}"></span>{e(text)}</span>')
 
 
@@ -95,8 +117,8 @@ def md(x):
 
 def chart_stil(fig, hoehe):
     fig.update_layout(height=hoehe, margin=dict(l=8, r=8, t=8, b=8), paper_bgcolor="rgba(0,0,0,0)",
-                      plot_bgcolor="rgba(0,0,0,0)", font=dict(family=FONT, color=C["muted"], size=12),
-                      hovermode="x unified", hoverlabel=dict(font_family=FONT),
+                      plot_bgcolor="rgba(0,0,0,0)", font=dict(family=MONO, color=C["muted"], size=11),
+                      hovermode="x unified", hoverlabel=dict(font_family=MONO, bgcolor=C["panel"], bordercolor=C["line"], font_color=C["fg"]),
                       legend=dict(orientation="h", y=1.1, x=0, bgcolor="rgba(0,0,0,0)"))
     fig.update_xaxes(showgrid=False, linecolor=C["line"])
     fig.update_yaxes(gridcolor=C["grid"], zeroline=False)
@@ -110,9 +132,9 @@ CHART_CFG = {"displayModeBar": False}
 def anmelde_karte(titel, text):
     _, mitte, _ = st.columns([1, 1.2, 1])
     with mitte:
-        md(f'<div style="margin-top:12vh;text-align:center">'
-           f'<div style="font-size:2.6rem">🔒</div><h2 style="margin:.2rem 0">{e(titel)}</h2>'
-           f'<p class="muted">{e(text)}</p></div>')
+        md(f'<div style="margin-top:14vh;text-align:center"><div class="marke">Aktien <span>Check</span></div>'
+           f'<div style="width:40px;height:1px;background:{C["gold"]};margin:22px auto"></div>'
+           f'<h2 style="margin:.2rem 0">{e(titel)}</h2><p class="muted">{e(text)}</p></div>')
         return mitte
 
 
@@ -144,7 +166,7 @@ def passwort_ok():
     if st.session_state.get("angemeldet"):
         return True
     salt, soll = daten
-    mitte = anmelde_karte("Aktien-Check", "Bitte Passwort eingeben.")
+    mitte = anmelde_karte("Willkommen zurück", "Bitte Passwort eingeben.")
     with mitte, st.form("login"):
         pw = st.text_input("Passwort", type="password")
         ok = st.form_submit_button("Öffnen", type="primary", width="stretch")
@@ -182,6 +204,11 @@ def lade_hamster(tag):
     return A.hamster_status(tag)
 
 
+@st.cache_data(ttl=900, show_spinner=False)
+def lade_laufband():
+    return A.laufband()
+
+
 def letzter_screener():
     dateien = sorted(glob.glob(os.path.join(A.REPORT_DIR, "screener_*.json")))
     return (pd.read_json(dateien[-1]), os.path.basename(dateien[-1])[9:19]) if dateien else (None, None)
@@ -189,7 +216,7 @@ def letzter_screener():
 
 # ---------------------------------------------------------------- Seitenleiste
 with st.sidebar:
-    md('<div class="eyebrow">Aktien-Check</div><h3 style="margin:.1rem 0 1rem">Einstellungen</h3>')
+    md('<div class="marke" style="font-size:1.15rem;margin:.2rem 0 1.4rem">Aktien<br><span>Check</span></div>')
     eingabe = st.text_input("Aktie oder ETF", value=st.session_state.get("ticker", "SAP.DE"), key="ticker",
                             help="Ticker wie SAP.DE, RHM.DE, AAPL, EXS3.DE oder ein Firmenname")
     frei = st.number_input("Verfügbares Geld (€)", min_value=0, value=1000, step=100)
@@ -202,8 +229,15 @@ with st.sidebar:
 # ---------------------------------------------------------------- Kopfzeile
 df_s, stand_s = letzter_screener()
 markt = df_s.ampel.mode().iloc[0] if df_s is not None and len(df_s) else None
-md(f'<div class="topbar"><div><div class="eyebrow">{dt.date.today():%d.%m.%Y}</div><h1>Aktien-Check</h1></div>'
+md(f'<div class="topbar"><div class="eyebrow">{dt.date.today():%d.%m.%Y} · Analyse für Aktien und ETFs</div>'
    f'<div>{pill("Markt-Ampel " + markt, AMPEL[markt]) if markt else ""}</div></div>')
+band = lade_laufband()
+if band:
+    teile_ = "".join(f'<span class="it">{e(b["name"])} &nbsp;<span class="muted">{A.fmt(b["kurs"], nk=4 if b["kurs"] < 10 else 2)}</span>'
+                     f' &nbsp;<span style="color:{C["good"] if b["veraenderung"] >= 0 else C["bad"]}">'
+                     f'{"+" if b["veraenderung"] >= 0 else "−"}{abs(b["veraenderung"]) * 100:.2f} %</span></span>' for b in band)
+    md(f'<div class="band"><div class="lauf">{teile_}{teile_}</div></div>')
+md('<div class="hero">Ruhig entscheiden,<br><span class="gold">mit klaren Zahlen.</span></div>')
 
 tab_vorschlag, tab_analyse, tab_hamster, tab_info = st.tabs(
     [":material/star: Vorschläge", ":material/query_stats: Analyse", ":material/event_repeat: ETF-Hamster", ":material/help: So funktioniert's"])
@@ -229,7 +263,7 @@ with tab_vorschlag:
         except Exception:
             fav = []
         if fav:
-            md('<h3 style="margin:.4rem 0 .6rem">Favoriten</h3>')
+            md('<h3 style="margin:.4rem 0 .8rem">Die <span class="gold">Favoriten</span> von heute</h3>')
             spalten = st.columns(len(fav))
             for sp, f in zip(spalten, fav):
                 z = df_s[df_s.ticker == f["ticker"]].iloc[0]
@@ -248,7 +282,7 @@ with tab_vorschlag:
             md(f'<p class="small muted" style="margin-top:.6rem">Mit mindestens {A.MIN_POSITION_EUR} € pro Position: '
                f'{int(frei // A.MIN_POSITION_EUR)} Position(en) mit deinem verfügbaren Geld. Zwei verschiedene Branchen streuen das Risiko.</p>')
 
-        md('<h3 style="margin:1.2rem 0 .4rem">Rangliste</h3>')
+        md('<h3 style="margin:1.6rem 0 .5rem">Rangliste</h3>')
         f1, f2 = st.columns([3, 1])
         maerkte = f1.segmented_control("Märkte", list(A.UNIVERSUM.keys()), default=list(A.UNIVERSUM.keys()),
                                        selection_mode="multi", label_visibility="collapsed")
@@ -313,8 +347,8 @@ with tab_analyse:
                     A.fmt(p.get("abstand_200t"), "pct") if p else ""),
                    ("Datenabdeckung", f'{r["abdeckung"] * 100:.0f} %', "good" if r["abdeckung"] >= .8 else "warn", "der Kennzahlen")]
         md('<div class="kpis">' + "".join(
-            f'<div class="kpi" style="border-top:3px solid {C[f]}"><div class="k">{k}</div><div class="v" style="color:{C[f]}">{v}</div>'
-            f'<div class="k">{u}</div></div>' for k, v, f, u in kacheln) + "</div>")
+            f'<div class="kpi"><div class="k">{k}</div><div class="v" style="color:{C[f]}">{v}</div>'
+            f'<div class="u">{u}</div></div>' for k, v, f, u in kacheln) + "</div>")
         st.write("")
         if sig:
             sf = "good" if sig["ueber"] else "bad"
@@ -334,10 +368,10 @@ with tab_analyse:
             tage = {"1 J.": 252, "3 J.": 756, "5 J.": 1260}[zeitraum]
             ma = c.rolling(200).mean()
             fig = go.Figure()
-            fig.add_trace(go.Scatter(x=c.index[-tage:], y=c[-tage:], name="Kurs", line=dict(color=C["accent"], width=2.2),
-                                     fill="tozeroy", fillcolor="rgba(47,91,211,0.06)"))
+            fig.add_trace(go.Scatter(x=c.index[-tage:], y=c[-tage:], name="Kurs", line=dict(color=C["gold"], width=2),
+                                     fill="tozeroy", fillcolor="rgba(201,164,92,0.07)"))
             fig.add_trace(go.Scatter(x=ma.index[-tage:], y=ma[-tage:], name="200-Tage-Linie",
-                                     line=dict(color=C["gold"], width=1.8, dash="dot")))
+                                     line=dict(color=C["muted"], width=1.4, dash="dot")))
             lo, hi = float(c[-tage:].min()), float(c[-tage:].max())
             fig.update_yaxes(range=[lo * 0.95, hi * 1.03])
             st.plotly_chart(chart_stil(fig, 340), width="stretch", config=CHART_CFG)
@@ -385,7 +419,7 @@ with tab_hamster:
         hs = lade_hamster(dt.date.today())
     phase, naechste = hs["phase"], hs["naechste"]
     h, n = A.HAMSTER[phase], A.HAMSTER[naechste]
-    md(f'<div class="eyebrow" style="margin-top:.3rem">Saisonale Strategie</div><h2 style="margin:0 0 1rem">ETF-Hamster 2.0</h2>')
+    md(f'<div class="eyebrow" style="margin-top:.3rem">Saisonale Strategie</div><h2 style="margin:0 0 1rem">ETF-Hamster <span class="gold">2.0</span></h2>')
     kacheln = [("Jetzt halten", phase, PHASE[phase]), ("Seit Phasenbeginn", A.fmt(hs["perf"], "pct"), C["fg"]),
                ("Nächster Wechsel", f'{hs["wechsel"]:%d.%m.%Y}', C["fg"]), ("Noch", f'{hs["tage"]} Tage', C["fg"])]
     md('<div class="kpis">' + "".join(f'<div class="kpi"><div class="k">{k}</div><div class="v" style="color:{f}">{v}</div></div>'
@@ -395,7 +429,9 @@ with tab_hamster:
     zuordnung = ["MDAX"] * 7 + ["GOLD"] * 2 + ["DAX"] * 3
     heute = hs["heute"]
     pos = ((heute.month - 1) + (heute.day - 1) / 31) / 12 * 100
-    leiste = "".join(f'<div style="background:{PHASE[z]};opacity:{1 if z == phase else .35}">{m}</div>' for m, z in zip(monate, zuordnung))
+    leiste = "".join(f'<div style="background:{PHASE[z]}">{m}</div>' if z == phase else
+                     f'<div style="background:transparent;border:1px solid {PHASE[z]}66;color:{PHASE[z]}">{m}</div>'
+                     for m, z in zip(monate, zuordnung))
     md(f'<div class="card"><div class="year">{leiste}<div class="today" style="left:{pos:.1f}%"><span>heute</span></div></div>'
        f'<div class="small muted">Jan–Jul MDAX · Aug–Sep Gold oder Geldmarkt · Okt–Dez DAX · '
        f'gewechselt wird am ersten Handelstag des Monats</div></div>')
@@ -416,8 +452,8 @@ with tab_hamster:
         if len(ab) > 1:
             st.write("")
             st.markdown(f"### {h['etf']} seit Phasenbeginn")
-            fig = go.Figure(go.Scatter(x=list(ab.index), y=ab.values, line=dict(color=PHASE[phase] if phase != "DAX" else C["accent"], width=2.2),
-                                       fill="tozeroy", fillcolor="rgba(47,91,211,0.06)", name="Kurs"))
+            fig = go.Figure(go.Scatter(x=list(ab.index), y=ab.values, line=dict(color=PHASE[phase], width=2),
+                                       fill="tozeroy", fillcolor="rgba(201,164,92,0.07)", name="Kurs"))
             fig.update_yaxes(range=[ab.min() * 0.98, ab.max() * 1.02], title="€")
             st.plotly_chart(chart_stil(fig, 280), width="stretch", config=CHART_CFG)
 
@@ -428,7 +464,7 @@ with tab_hamster:
 
 # ---------------------------------------------------------------- Info
 with tab_info:
-    md(f'<h2 style="margin:.3rem 0 1rem">So funktioniert\'s</h2>')
+    md(f'<h2 style="margin:.3rem 0 1rem">So <span class="gold">funktioniert\'s</span></h2>')
     a, b = st.columns(2)
     a.markdown(f"""<div class="card"><div class="eyebrow">Note 0–100</div><h3>Aus den Kennzahlen</h3>
 <p class="small">Aktien: Bewertung 25 %, Profitabilität 20 %, Wachstum 20 %, Bilanz 15 %, Kurstrend 10 %, Analysten 10 %.<br>
