@@ -1,5 +1,5 @@
 yfinance
 pandas
 numpy
-streamlit
+streamlit>=1.68
 plotly

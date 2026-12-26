@@ -704,6 +704,612 @@ def labor_web(k):
 
 
 
+# ---------------------------------------------------------------- Suche: Name, WKN oder ISIN
+import json as _json
+import re as _re
+import urllib.request as _url
+
+ISIN_MUSTER = _re.compile(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
+WKN_MUSTER = _re.compile(r"^[A-Z0-9]{6}$")
+SUCH_ARTEN = {"EQUITY": "Aktie", "ETF": "ETF", "INDEX": "Index", "MUTUALFUND": "Fonds / ETC", "CRYPTOCURRENCY": "Krypto",
+              "FUTURE": "Rohstoff", "CURRENCY": "Währung"}
+BOERSEN = {"GER": "Xetra", "FRA": "Frankfurt", "STU": "Stuttgart", "MUN": "München", "DUS": "Düsseldorf", "HAM": "Hamburg",
+           "BER": "Berlin", "HAN": "Hannover", "NMS": "Nasdaq", "NGM": "Nasdaq", "NCM": "Nasdaq", "NYQ": "NYSE", "ASE": "NYSE",
+           "PCX": "NYSE Arca", "BTS": "Cboe USA", "LSE": "London", "AMS": "Amsterdam", "PAR": "Paris", "MIL": "Mailand",
+           "MCE": "Madrid", "EBS": "Zürich", "VIE": "Wien", "CPH": "Kopenhagen", "STO": "Stockholm", "OSL": "Oslo",
+           "HEL": "Helsinki", "BRU": "Brüssel", "LIS": "Lissabon", "CCC": "Krypto", "CMX": "COMEX", "NYM": "NYMEX",
+           "CBT": "CBOT", "NYB": "ICE", "CXE": "Cboe Europa", "DXE": "Cboe Europa", "PNK": "USA (OTC)", "OQX": "USA (OTC)",
+           "OQB": "USA (OTC)", "DJI": "Index", "SNP": "Index", "NIM": "Index", "TOR": "Toronto", "HKG": "Hongkong",
+           "JPX": "Tokio", "TLV": "Tel Aviv"}
+_BOERSE_RANG = {"GER": 0, "FRA": 1, "STU": 2, "MUN": 3, "DUS": 3, "HAM": 3, "BER": 3, "HAN": 3}
+_ART_RANG = {"EQUITY": 0, "ETF": 0, "INDEX": 1, "MUTUALFUND": 2, "CRYPTOCURRENCY": 2, "FUTURE": 2, "CURRENCY": 3}
+
+# WKN bekannter ausländischer Titel (deutsche WKN stecken direkt in der ISIN und brauchen keine Tabelle)
+WKN_BEKANNT = {"865985": "AAPL", "870747": "MSFT", "906866": "AMZN", "918422": "NVDA", "A1CX3T": "TSLA",
+               "A0RPWH": "EUNL.DE", "A1JX52": "VGWL.DE", "A0YEDG": "SXR8.DE", "A2PKXG": "VWCE.DE", "A0S9GB": "4GLD.DE"}
+
+
+def isin_pruefziffer(rumpf):
+    """Prüfziffer einer ISIN (Luhn-Verfahren auf den in Zahlen umgewandelten Buchstaben)."""
+    ziffern = "".join(str(int(c, 36)) for c in rumpf)
+    summe = 0
+    for i, ch in enumerate(reversed(ziffern)):
+        n = int(ch) * (2 if i % 2 == 0 else 1)
+        summe += n // 10 + n % 10
+    return str((10 - summe % 10) % 10)
+
+
+def isin_gueltig(isin):
+    return bool(ISIN_MUSTER.match(isin)) and isin_pruefziffer(isin[:11]) == isin[11]
+
+
+def wkn_zu_isin(wkn):
+    """Deutsche Wertpapiere: ISIN = DE000 + WKN + Prüfziffer."""
+    rumpf = "DE000" + wkn.upper()
+    return rumpf + isin_pruefziffer(rumpf)
+
+
+def _openfigi(wkn):
+    """WKN -> Ticker über OpenFIGI (kostenlos, ohne Schlüssel). Liefert Suchbegriffe für Yahoo."""
+    try:
+        req = _url.Request("https://api.openfigi.com/v3/mapping", data=_json.dumps([{"idType": "ID_WERTPAPIER", "idValue": wkn}]).encode(),
+                           headers={"Content-Type": "application/json"})
+        daten = _json.loads(_url.urlopen(req, timeout=6).read())[0].get("data", [])
+    except Exception:
+        return []
+    out = []
+    for d in daten:
+        if d.get("exchCode") in ("GY", "GR", "GF") and d.get("ticker"):
+            out.append(d["ticker"].replace("/", "-") + ".DE")
+        elif d.get("exchCode") == "US" and d.get("ticker"):
+            out.append(d["ticker"].replace("/", "-"))
+    if not out and daten and daten[0].get("name"):
+        out.append(daten[0]["name"])
+    return list(dict.fromkeys(out))[:3]
+
+
+def _treffer(q):
+    try:
+        return yf.Search(q, max_results=10, news_count=0).quotes
+    except Exception:
+        return []
+
+
+def suche(text, n=10):
+    """Sucht Aktien, ETFs, ETCs, Indizes nach Name, Ticker, WKN oder ISIN.
+    Liefert eine Liste von dicts: symbol, name, art, boerse, quelle."""
+    t = (text or "").strip()
+    if not t:
+        return []
+    T = t.upper().replace(" ", "")
+    abfragen, quelle = [], "Name"
+    if ISIN_MUSTER.match(T):
+        abfragen, quelle = [T], "ISIN"
+        if T.startswith("DE000") and T[5:11] in WKN_BEKANNT:
+            abfragen.append(WKN_BEKANNT[T[5:11]])
+    elif WKN_MUSTER.match(T) and any(c.isdigit() for c in T) and not any(c in t for c in ".^=-"):
+        quelle = "WKN"
+        if T in WKN_BEKANNT:
+            abfragen.append(WKN_BEKANNT[T])
+        abfragen.append(wkn_zu_isin(T))
+    else:
+        abfragen = [t]
+    roh = []
+    for q in abfragen:
+        treffer = _treffer(q)
+        if q in WKN_BEKANNT.values():          # bekannter Ticker: nur genau diesen, keine ähnlich klingenden Hebel-ETFs
+            treffer = [x for x in treffer if x.get("symbol") == q]
+        roh += treffer
+    if not roh and quelle == "WKN":
+        for q in _openfigi(T):
+            roh += _treffer(q)
+    if not roh and quelle == "Name" and (any(c in t for c in ".^=") or t.isupper()):
+        roh = [{"symbol": t.upper(), "shortname": t.upper(), "quoteType": "", "exchange": ""}]
+    gesehen, out = set(), []
+    for x in roh:
+        sym = x.get("symbol")
+        if not sym or sym in gesehen or x.get("quoteType") in ("OPTION",):
+            continue
+        gesehen.add(sym)
+        name = " ".join(str(x.get("longname") or x.get("shortname") or sym).split())
+        if x.get("quoteType") == "FUTURE" and any(w in name for w in ("Single Stock", "Micro")):
+            continue
+        art = SUCH_ARTEN.get(x.get("quoteType"), x.get("quoteType") or "?")
+        if any(w in name.upper() for w in ("XETRA-GOLD", " ETC", "ETC ", "EUWAX GOLD", "GOLD BULLION SEC")):
+            art = "ETC"
+        out.append(dict(symbol=sym, name=name, art=art,
+                        boerse=BOERSEN.get(x.get("exchange"), x.get("exchDisp") or x.get("exchange") or ""), quelle=quelle,
+                        _r=(_ART_RANG.get(x.get("quoteType"), 3), _BOERSE_RANG.get(x.get("exchange"), 5))))
+    # bei WKN/ISIN: deutsche Börse zuerst; bei Namen: Yahoos Reihenfolge, aber deutsche Börse vor dem gleichen Titel woanders
+    if quelle != "Name":
+        out.sort(key=lambda d: d["_r"])
+    for d in out:
+        d.pop("_r")
+    return out[:n]
+
+
+# ---------------------------------------------------------------- Hebelchinese: Hebel-Simulation
+# Name -> (Ticker, Art). Für die iPad-Seite werden genau diese Werte täglich mitgeliefert.
+HEBEL_WERTE = {
+    "DAX": ("^GDAXI", "Index"), "MDAX": ("^MDAXI", "Index"), "Euro Stoxx 50": ("^STOXX50E", "Index"),
+    "S&P 500": ("^GSPC", "Index"), "Nasdaq 100": ("^NDX", "Index"),
+    "MSCI World (iShares ETF)": ("EUNL.DE", "ETF"), "S&P 500 (iShares ETF)": ("SXR8.DE", "ETF"),
+    "DAX (iShares ETF)": ("EXS1.DE", "ETF"), "MDAX (iShares ETF)": ("EXS3.DE", "ETF"),
+    "Gold (Xetra-Gold ETC)": ("4GLD.DE", "ETC"), "Gold (Unze in Dollar)": ("GC=F", "Rohstoff"),
+    "Silber (Unze in Dollar)": ("SI=F", "Rohstoff"), "Öl Brent (Dollar)": ("BZ=F", "Rohstoff"), "Bitcoin (Euro)": ("BTC-EUR", "Krypto"),
+    "SAP": ("SAP.DE", "Aktie"), "Siemens": ("SIE.DE", "Aktie"), "Allianz": ("ALV.DE", "Aktie"), "Rheinmetall": ("RHM.DE", "Aktie"),
+    "Deutsche Telekom": ("DTE.DE", "Aktie"), "Apple": ("AAPL", "Aktie"), "Microsoft": ("MSFT", "Aktie"),
+    "NVIDIA": ("NVDA", "Aktie"), "Amazon": ("AMZN", "Aktie"), "Tesla": ("TSLA", "Aktie"),
+}
+HEBEL_STUFEN = [1, 2, 3, 5, 10]
+HEBEL_ARTEN = {
+    "faktor": ("Faktor-Zertifikat", "Der Hebel wird jeden Tag neu eingestellt. So wirkt er auf jede Tagesbewegung, "
+                                   "aber Auf und Ab zehrt am Wert (Volatilitätsverlust)."),
+    "ko": ("Knock-out / Kredit", "Der Hebel gilt nur beim Kauf. Danach wächst oder schrumpft er mit dem Kurs. "
+                                 "Ist das eingesetzte Geld aufgebraucht, ist die Position weg (Knock-out)."),
+}
+
+
+def hebel_kurse(ticker, start=None):
+    """Tägliche Schlusskurse (mit Dividenden, wo Yahoo sie liefert)."""
+    c = kurse(ticker, "max") if start is None else None
+    if c is None:
+        c = yf.Ticker(ticker).history(start=start, auto_adjust=True)["Close"]
+    c = c.dropna()
+    c.index = pd.to_datetime(c.index).tz_localize(None).normalize()
+    return c[~c.index.duplicated(keep="last")]
+
+
+# EZB-Einlagensatz (vereinfacht, Stand der Änderungen). Grundlage für die Finanzierungskosten von Hebelprodukten.
+EZB_EINLAGE = [("1999-01-01", 2.00), ("1999-04-09", 1.50), ("1999-11-05", 2.00), ("2000-02-04", 2.25), ("2000-03-17", 2.50),
+               ("2000-04-28", 2.75), ("2000-06-09", 3.25), ("2000-09-01", 3.50), ("2000-10-06", 3.75), ("2001-05-11", 3.50),
+               ("2001-08-31", 3.25), ("2001-09-18", 2.75), ("2001-11-09", 2.25), ("2002-12-06", 1.75), ("2003-03-07", 1.50),
+               ("2003-06-06", 1.00), ("2005-12-06", 1.25), ("2006-03-08", 1.50), ("2006-06-15", 1.75), ("2006-08-09", 2.00),
+               ("2006-10-11", 2.25), ("2006-12-13", 2.50), ("2007-03-14", 2.75), ("2007-06-13", 3.00), ("2008-07-09", 3.25),
+               ("2008-10-08", 2.75), ("2008-11-12", 2.25), ("2008-12-10", 2.00), ("2009-01-21", 1.00), ("2009-03-11", 0.50),
+               ("2009-04-08", 0.25), ("2011-04-13", 0.50), ("2011-07-13", 0.75), ("2011-11-09", 0.50), ("2011-12-14", 0.25),
+               ("2012-07-11", 0.00), ("2014-06-11", -0.10), ("2014-09-10", -0.20), ("2015-12-09", -0.30), ("2016-03-16", -0.40),
+               ("2019-09-18", -0.50), ("2022-07-27", 0.00), ("2022-09-14", 0.75), ("2022-11-02", 1.50), ("2022-12-21", 2.00),
+               ("2023-02-08", 2.50), ("2023-03-22", 3.00), ("2023-05-10", 3.25), ("2023-06-21", 3.50), ("2023-08-02", 3.75),
+               ("2023-09-20", 4.00), ("2024-06-12", 3.75), ("2024-09-18", 3.50), ("2024-10-23", 3.25), ("2024-12-18", 3.00),
+               ("2025-02-05", 2.75), ("2025-03-12", 2.50), ("2025-04-23", 2.25), ("2025-06-11", 2.00)]
+
+
+def ezb_zins(index):
+    """EZB-Einlagensatz (als Dezimalzahl) für jeden Tag des Index."""
+    s = pd.Series([z / 100 for _, z in EZB_EINLAGE], index=pd.to_datetime([d for d, _ in EZB_EINLAGE]))
+    return s.reindex(s.index.union(index)).ffill().bfill().reindex(index)
+
+
+def finanzierung(index, aufschlag=0.02):
+    """Finanzierungszins p.a.: EZB-Einlagensatz plus Aufschlag des Emittenten, nicht unter 0."""
+    return (ezb_zins(index) + aufschlag).clip(lower=0.0)
+
+
+RESET_ANTEIL = 0.7   # Reset, sobald ein Faktor-Zertifikat an einem Tag rund 70 % verloren hätte (Schwelle = 0,7 / Hebel)
+
+
+def _faktor_tag(r, hebel):
+    """Wertfaktor eines Faktor-Zertifikats an einem Tag mit Kursänderung r, inklusive Resets an der Schwelle.
+    Vereinfachung: der Reset wird genau an der Schwelle ausgeführt (in Wahrheit kann ein Kurssprung schlechter treffen)."""
+    s = RESET_ANTEIL / hebel
+    wert, rest = 1.0, 1.0 + r
+    while rest < 1.0 - s:
+        wert *= 1.0 - hebel * s
+        rest /= 1.0 - s
+    return wert * (1.0 + hebel * (rest - 1.0))
+
+
+def _faktor_tagesfaktoren(c, hebel, zins, tage, gebuehr):
+    """Wertfaktor jedes Tages (1,02 = +2 %) eines Faktor-Zertifikats, nach Zinsen und Kosten, nie unter 0."""
+    r = c.pct_change().fillna(0.0).values
+    brutto = hebel * r
+    if hebel > 1:   # Reset-Schwelle: fällt der Basiswert stark, stellt der Emittent den Hebel innerhalb des Tages neu ein
+        for i in np.where(r < -RESET_ANTEIL / hebel)[0]:
+            brutto[i] = _faktor_tag(r[i], hebel) - 1
+    rl = brutto - (hebel - 1) * zins * tage - gebuehr * tage
+    return 1 + np.maximum(rl, -1.0)
+
+
+def hebel_kurve(c, hebel, art="faktor", zins=0.03, gebuehr=0.0):
+    """Wertentwicklung (Start = 100) bei Hebel `hebel`.
+    zins: Finanzierungskosten p.a. auf den geliehenen Teil (Zahl oder Zeitreihe), gebuehr: laufende Kosten p.a. des Produkts.
+    Liefert (Kurve, Datum des Totalverlusts oder None)."""
+    c = c.dropna()
+    tage = c.index.to_series().diff().dt.days.fillna(0).values / 365.25   # Kosten nach Kalendertagen (auch Wochenende)
+    if isinstance(zins, pd.Series):
+        zins = zins.reindex(c.index).ffill().bfill().values
+    if art == "faktor":
+        wert = np.cumprod(_faktor_tagesfaktoren(c, hebel, zins, tage, gebuehr))
+    else:
+        kredit = (hebel - 1) * np.exp(np.cumsum(np.log1p(zins) * tage)) if hebel > 1 else np.zeros(len(c))
+        kosten = np.exp(-gebuehr * np.cumsum(tage))
+        wert = (hebel * c.values / c.values[0] - kredit) * kosten
+    ko = None
+    weg = np.where(wert <= 1e-9)[0]
+    if len(weg):
+        wert[weg[0]:] = 0.0
+        ko = c.index[weg[0]]
+    return pd.Series(wert * 100, index=c.index), ko
+
+
+def hebel_tabelle(c, stufen=HEBEL_STUFEN, art="faktor", zins=0.03, gebuehr=0.0):
+    """Alle Hebelstufen als DataFrame (Start = 100) plus Knock-out-Daten."""
+    kurven, ko = {}, {}
+    for h in stufen:
+        kurven[h], ko[h] = hebel_kurve(c, h, art, zins, gebuehr if h > 1 else 0.0)   # 1× = Basiswert pur
+    return pd.DataFrame(kurven), ko
+
+
+def hebel_haltedauer(c, stufen, art="faktor", zins=0.03, gebuehr=0.0, tage=252, schritt=5):
+    """Alle Kaufzeitpunkte (alle `schritt` Handelstage) mit fester Haltedauer `tage` durchrechnen.
+    Liefert {hebel: dict(n, verlust_anteil, totalverlust_anteil, median, schlechteste, beste)} oder {} bei zu wenig Daten."""
+    c = c.dropna()
+    if len(c) <= tage + 10:
+        return {}
+    if isinstance(zins, pd.Series):
+        zins = zins.reindex(c.index).ffill().bfill()
+    else:
+        zins = pd.Series(float(zins), index=c.index)
+    starts = range(0, len(c) - tage, schritt)
+    jahre = c.index.to_series().diff().dt.days.fillna(0).values / 365.25
+    out = {}
+    for h in stufen:
+        geb = gebuehr if h > 1 else 0.0
+        if art == "faktor":   # täglicher Hebel: jeder Tag wirkt gleich, egal wann gekauft wurde
+            f = _faktor_tagesfaktoren(c, h, zins.values, jahre, geb)
+            null = np.concatenate([[0], np.cumsum(f <= 1e-12)])
+            lg = np.concatenate([[0.0], np.cumsum(np.log(np.maximum(f, 1e-300)))])
+            # Wert nach dem Kauf am Tag i (Schlusskurs) bis Tag i+tage: Faktoren der Tage i+1 … i+tage
+            r = np.array([-1.0 if null[i + tage + 1] - null[i + 1] > 0 else np.exp(lg[i + tage + 1] - lg[i + 1]) - 1 for i in starts])
+        else:
+            r = np.array([hebel_kurve(c.iloc[i:i + tage + 1], h, art, zins.iloc[i:i + tage + 1], geb)[0].iloc[-1] / 100 - 1
+                          for i in starts])
+        r = r[~np.isnan(r)]
+        if len(r):
+            out[h] = dict(n=len(r), verlust_anteil=float((r < 0).mean()), totalverlust_anteil=float((r <= -0.999).mean()),
+                          median=float(np.median(r)), schlechteste=float(r.min()), beste=float(r.max()))
+    return out
+
+
+def hebel_web(c, stand=None):
+    """Kurse für die iPad-Seite: täglich, auf 4 signifikante Stellen gerundet."""
+    return dict(d=[x.strftime("%Y-%m-%d") for x in c.index], k=[float(f"{v:.5g}") for v in c.values])
+
+
+# ---------------------------------------------------------------- Musterdepot: Depot mit Spielgeld
+DEPOT_DATEI = os.path.join(REPORT_DIR, "musterdepot.json")
+DEPOT_BENCHMARKS = {"MSCI World (ETF)": "EUNL.DE", "DAX (ETF)": "EXS1.DE", "S&P 500 (ETF)": "SXR8.DE", "Gold (ETC)": "4GLD.DE"}
+_WAEHRUNG = {}
+
+
+def depot_neu(startkapital=10000.0, start=None, gebuehr=1.0):
+    return dict(name="Mein Musterdepot", start=(start or dt.date.today()).isoformat(), startkapital=float(startkapital),
+                gebuehr=float(gebuehr), benchmark="EUNL.DE", buchungen=[], sparplaene=[], nummer=0)
+
+
+def depot_laden():
+    try:
+        with open(DEPOT_DATEI, encoding="utf-8") as f:
+            d = _json.load(f)
+        d.setdefault("buchungen", []); d.setdefault("sparplaene", []); d.setdefault("nummer", 0)
+        d.setdefault("benchmark", "EUNL.DE"); d.setdefault("gebuehr", 1.0)
+        return d
+    except Exception:
+        return None
+
+
+def depot_speichern(d):
+    os.makedirs(REPORT_DIR, exist_ok=True)
+    tmp = DEPOT_DATEI + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        _json.dump(d, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, DEPOT_DATEI)
+
+
+def waehrung(ticker):
+    if ticker not in _WAEHRUNG:
+        w = None
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            for weg in (lambda t: t.fast_info["currency"], lambda t: t.info.get("currency")):
+                try:
+                    w = weg(yf.Ticker(ticker))
+                except Exception:
+                    w = None
+                if w:
+                    break
+        if not w:   # Notlösung: Währung aus dem Börsenkürzel raten
+            endung = "." + ticker.rsplit(".", 1)[1] if "." in ticker else ""
+            w = {".L": "GBp", ".SW": "CHF", ".TO": "CAD", ".T": "JPY", ".HK": "HKD", ".AX": "AUD", ".CO": "DKK", ".ST": "SEK",
+                 ".OL": "NOK"}.get(endung)
+            if not w:
+                w = "EUR" if endung in (".DE", ".F", ".SG", ".MU", ".DU", ".HM", ".BE", ".PA", ".AS", ".MI", ".MC", ".VI", ".BR", ".LS", ".HE") \
+                    or ticker.endswith("-EUR") else "USD"
+        _WAEHRUNG[ticker] = w
+    return _WAEHRUNG[ticker]
+
+
+_DIVIDENDEN = {}
+
+
+def dividenden_eur(ticker, start):
+    """Dividenden je Stück in Euro, nach Ex-Tag (leer, wenn keine oder bei thesaurierenden ETFs)."""
+    schluessel = (ticker, str(pd.Timestamp(start).date()))
+    if schluessel in _DIVIDENDEN:
+        return _DIVIDENDEN[schluessel]
+    out = pd.Series(dtype=float)
+    try:
+        d = yf.Ticker(ticker).dividends
+        if len(d):
+            d.index = pd.to_datetime(d.index).tz_localize(None).normalize()
+            d = d[d.index >= pd.Timestamp(start)]
+            w = waehrung(ticker)
+            faktor = 0.01 if w in ("GBp", "GBX", "ZAc", "ILA") else 1.0
+            w = {"GBp": "GBP", "GBX": "GBP", "ZAc": "ZAR", "ILA": "ILS"}.get(w, w)
+            if len(d) and w != "EUR":
+                fx = yf.Ticker(f"{w}EUR=X").history(start=(d.index[0] - pd.Timedelta(days=10)).strftime("%Y-%m-%d"), auto_adjust=False)["Close"]
+                fx.index = pd.to_datetime(fx.index).tz_localize(None).normalize()
+                fx = fx[~fx.index.duplicated(keep="last")]
+                d = d * fx.reindex(fx.index.union(d.index)).ffill().reindex(d.index)
+            out = (d * faktor).dropna()
+    except Exception:
+        pass
+    _DIVIDENDEN[schluessel] = out
+    return out
+
+
+def kurse_eur(tickers, start):
+    """Tägliche Schlusskurse in Euro ab `start` (ein paar Tage Puffer davor), Kalender aller Titel zusammen."""
+    tickers = list(dict.fromkeys(tickers))
+    if not tickers:
+        return pd.DataFrame()
+    ab = (pd.Timestamp(start) - pd.Timedelta(days=10)).strftime("%Y-%m-%d")
+    roh = yf.download(tickers, start=ab, progress=False, auto_adjust=False, group_by="column")["Close"]
+    if isinstance(roh, pd.Series):
+        roh = roh.to_frame(tickers[0])
+    roh.index = pd.to_datetime(roh.index).tz_localize(None).normalize()
+    roh = roh[~roh.index.duplicated(keep="last")]
+    wkurse = {}
+    for t in tickers:
+        w = waehrung(t)
+        faktor = 1.0
+        if w in ("GBp", "GBX", "ZAc", "ILA"):
+            w, faktor = {"GBp": "GBP", "GBX": "GBP", "ZAc": "ZAR", "ILA": "ILS"}[w], 0.01
+        if w != "EUR":
+            if w not in wkurse:
+                fx = yf.Ticker(f"{w}EUR=X").history(start=ab, auto_adjust=False)["Close"]
+                fx.index = pd.to_datetime(fx.index).tz_localize(None).normalize()
+                wkurse[w] = fx[~fx.index.duplicated(keep="last")]
+            fx = wkurse[w].reindex(roh.index.union(wkurse[w].index)).ffill().reindex(roh.index)
+            roh[t] = roh[t] * fx * faktor
+        elif faktor != 1.0:
+            roh[t] = roh[t] * faktor
+    # nur Tage, an denen mindestens ein Titel gehandelt wurde; Lücken mit dem letzten Kurs füllen
+    roh = roh.dropna(how="all").ffill()
+    return roh
+
+
+def _naechster_index(index, datum):
+    i = index.searchsorted(pd.Timestamp(datum))
+    return index[min(i, len(index) - 1)]
+
+
+def sparplan_buchungen(d, preise):
+    """Sparpläne in einzelne Käufe umrechnen (am gewählten Tag des Monats bzw. am nächsten Handelstag)."""
+    out = []
+    if preise is None or not len(preise):
+        return out
+    ende = preise.index[-1]
+    for sp in d.get("sparplaene", []):
+        if not sp.get("aktiv", True) or sp["ticker"] not in preise:
+            continue
+        ab = pd.Timestamp(sp["ab"])
+        bis = pd.Timestamp(sp["bis"]) if sp.get("bis") else ende
+        monat = pd.Timestamp(ab.year, ab.month, 1)
+        while monat <= min(bis, ende):
+            tag = min(int(sp.get("tag", 1)), monat.days_in_month)
+            ziel = pd.Timestamp(monat.year, monat.month, tag)
+            if ab <= ziel <= min(bis, ende):
+                i = preise.index.searchsorted(ziel)
+                if i < len(preise.index):
+                    t = preise.index[i]
+                    kurs = float(preise[sp["ticker"]].loc[t])
+                    if kurs > 0 and not math.isnan(kurs):
+                        geb = float(sp.get("gebuehr", 0.0))
+                        out.append(dict(id=f'sp{sp["id"]}-{t:%Y%m}', datum=t.strftime("%Y-%m-%d"), typ="sparplan", ticker=sp["ticker"],
+                                        name=sp["name"], stueck=(sp["betrag"] - geb) / kurs, kurs=kurs, gebuehr=geb, betrag=float(sp["betrag"])))
+            monat = monat + pd.DateOffset(months=1)
+    return out
+
+
+_TYP_RANG = {"einzahlung": 0, "dividende": 1, "sparplan": 1, "kauf": 2, "verkauf": 2, "auszahlung": 3}
+
+
+def buchung_reihenfolge(b):
+    """Sortierschlüssel: Datum, dann Geld rein vor Geld raus, dann in der Reihenfolge, in der gebucht wurde."""
+    i = str(b.get("id", ""))
+    return (b["datum"], _TYP_RANG.get(b["typ"], 2), int(i) if i.isdigit() else 0, i)
+
+
+def depot_pruefen(startkapital, buchungen, neu=None, weg_id=None):
+    """Prüft, ob nach einer neuen Buchung (oder dem Löschen einer Buchung) an jedem Tag genug Bargeld und Stücke da sind.
+    buchungen: die berechneten Buchungen (inkl. Sparplan-Käufe und Dividenden). Liefert eine Fehlermeldung oder None."""
+    liste = [b for b in buchungen if b.get("id") != weg_id] + ([neu] if neu else [])
+    bar, stueck = float(startkapital), {}
+    for b in sorted(liste, key=buchung_reihenfolge):
+        typ, tag = b["typ"], dt.date.fromisoformat(b["datum"]).strftime("%d.%m.%Y")
+        if typ == "einzahlung" or typ == "dividende":
+            bar += float(b["betrag"])
+        elif typ == "auszahlung":
+            bar -= float(b["betrag"])
+        elif typ in ("kauf", "sparplan"):
+            bar -= (b["stueck"] * b["kurs"] + b["gebuehr"]) - (b["betrag"] if typ == "sparplan" else 0.0)
+            stueck[b["ticker"]] = stueck.get(b["ticker"], 0.0) + b["stueck"]
+        elif typ == "verkauf":
+            da = stueck.get(b["ticker"], 0.0)
+            if b["stueck"] > da + 1e-6:
+                return f'Am {tag} wären nur {fmt(da, nk=4)} Stück von {b.get("name", b["ticker"])} im Depot gewesen.'
+            stueck[b["ticker"]] = da - b["stueck"]
+            bar += b["stueck"] * b["kurs"] - b["gebuehr"]
+        if bar < -0.01:
+            return f'Am {tag} hätte das Bargeld nicht gereicht (es fehlen {fmt(-bar, nk=2)} €).'
+    return None
+
+
+def steuer_schaetzen(basis):
+    """Grobe Abgeltungsteuer (25 % + 5,5 % Soli = 26,375 %) je Jahr auf Gewinne und Dividenden über dem Sparerpauschbetrag.
+    Verluste werden nur im selben Jahr verrechnet, keine Kirchensteuer, keine Teilfreistellung bei Aktien-ETFs."""
+    summe = 0.0
+    for jahr, betrag in basis.items():
+        frei = 1000.0 if int(jahr) >= 2023 else 801.0
+        summe += max(betrag - frei, 0.0) * 0.26375
+    return summe
+
+
+def depot_berechnen(d):
+    """Bewertet das Musterdepot Tag für Tag.
+    Liefert dict mit verlauf (DataFrame: wert, bar, einzahlungen, depot, rendite_kurve, benchmark_kurve),
+    positionen (Liste), buchungen (inkl. Sparplan-Käufe), kennzahlen."""
+    start = pd.Timestamp(d["start"])
+    tickers = [b["ticker"] for b in d["buchungen"] if b.get("ticker")] + [s["ticker"] for s in d["sparplaene"]]
+    bm = d.get("benchmark") or "EUNL.DE"
+    preise = kurse_eur(tickers + [bm], start)
+    if not len(preise):
+        raise ValueError("Keine Kursdaten")
+    preise = preise[preise.index >= start - pd.Timedelta(days=5)]
+    alle = sorted([dict(b) for b in d["buchungen"]] + sparplan_buchungen(d, preise), key=buchung_reihenfolge)
+    idx = preise.index[preise.index >= _naechster_index(preise.index, start)]
+    preise = preise.loc[idx]
+
+    # Zahlungsströme: Startkapital, Einzahlungen, Sparpläne (= Einzahlung + Kauf)
+    zufluss = pd.Series(0.0, index=idx)
+    zufluss.iloc[0] += d["startkapital"]
+    bar = pd.Series(0.0, index=idx)
+    bar.iloc[0] += d["startkapital"]
+    stueck = pd.DataFrame(0.0, index=idx, columns=preise.columns)
+    pos = {}       # ticker -> dict(stueck, kosten, name, realisiert)
+    realisiert = 0.0
+    gebuehren = 0.0
+    steuer_basis = {}   # Jahr -> realisierte Gewinne und Dividenden (für die grobe Steuerschätzung)
+    for b in alle:
+        t = _naechster_index(idx, b["datum"])
+        typ = b["typ"]
+        if typ in ("einzahlung", "auszahlung"):
+            betrag = b["betrag"] if typ == "einzahlung" else -b["betrag"]
+            zufluss[t] += betrag
+            bar[t] += betrag
+            continue
+        tk = b["ticker"]
+        p = pos.setdefault(tk, dict(stueck=0.0, kosten=0.0, name=b.get("name", tk), realisiert=0.0))
+        if typ in ("kauf", "sparplan"):
+            if typ == "sparplan":
+                zufluss[t] += b["betrag"]
+                bar[t] += b["betrag"]
+            bar[t] -= b["stueck"] * b["kurs"] + b["gebuehr"]
+            p["stueck"] += b["stueck"]
+            p["kosten"] += b["stueck"] * b["kurs"] + b["gebuehr"]
+            stueck.loc[t, tk] += b["stueck"]
+        elif typ == "verkauf":
+            n = min(b["stueck"], p["stueck"])
+            if n <= 0:
+                continue
+            anteil_kosten = p["kosten"] * n / p["stueck"]
+            erloes = n * b["kurs"] - b["gebuehr"]
+            p["realisiert"] += erloes - anteil_kosten
+            realisiert += erloes - anteil_kosten
+            steuer_basis[b["datum"][:4]] = steuer_basis.get(b["datum"][:4], 0.0) + erloes - anteil_kosten
+            p["kosten"] -= anteil_kosten
+            p["stueck"] -= n
+            bar[t] += erloes
+            stueck.loc[t, tk] -= n
+        gebuehren += b.get("gebuehr", 0.0)
+    bestand = stueck.cumsum()
+    # Dividenden: Stückzahl am Tag vor dem Ex-Tag mal Dividende, als Bargeld gutgeschrieben (vor Steuern)
+    dividenden = 0.0
+    for tk in [t for t in bestand.columns if t in pos]:
+        for ex, betrag in dividenden_eur(tk, idx[0]).items():
+            i = idx.searchsorted(ex)
+            if i == 0 or i >= len(idx):
+                continue
+            n = float(bestand[tk].iloc[i - 1])
+            if n > 1e-9 and betrag > 0:
+                bar.iloc[i] += n * betrag
+                dividenden += n * betrag
+                steuer_basis[str(idx[i].year)] = steuer_basis.get(str(idx[i].year), 0.0) + n * betrag
+                pos[tk]["dividenden"] = pos[tk].get("dividenden", 0.0) + n * betrag
+                alle.append(dict(id=f"div-{tk}-{idx[i]:%Y%m%d}", datum=idx[i].strftime("%Y-%m-%d"), typ="dividende", ticker=tk,
+                                 name=pos[tk]["name"], stueck=n, kurs=float(betrag), gebuehr=0.0, betrag=n * betrag))
+    alle.sort(key=buchung_reihenfolge)
+    depotwert = (bestand * preise.fillna(0.0)).sum(axis=1)
+    barwert = bar.cumsum()
+    wert = depotwert + barwert
+    einzahlungen = zufluss.cumsum()
+
+    # Zeitgewichtete Rendite (Ein- und Auszahlungen herausgerechnet) -> vergleichbar mit der Benchmark
+    vorher = wert.shift(1)
+    tr = ((wert - zufluss) / vorher - 1).fillna(0.0)
+    tr[vorher <= 0] = 0.0
+    rendite_kurve = (1 + tr).cumprod() * 100
+    bm_kurs = preise[bm].ffill().bfill()
+    benchmark_kurve = bm_kurs / bm_kurs.iloc[0] * 100
+    # Was wäre, wenn jede Einzahlung sofort in die Benchmark geflossen wäre?
+    bm_anteile = (zufluss / bm_kurs).cumsum()
+    benchmark_wert = bm_anteile * bm_kurs
+
+    letzte = preise.iloc[-1]
+
+    def _vorher(tk):   # letzter abweichender Kurs, damit Feiertage nicht als „0 %“ erscheinen
+        s_ = preise[tk].dropna()
+        anders = s_[(s_ - s_.iloc[-1]).abs() > 1e-9]
+        return float(anders.iloc[-1]) if len(anders) else float(s_.iloc[-1])
+    positionen = []
+    for tk, p in pos.items():
+        if p["stueck"] <= 1e-9:
+            continue
+        kurs = float(letzte[tk])
+        w = p["stueck"] * kurs
+        positionen.append(dict(ticker=tk, name=p["name"], stueck=p["stueck"], einstand=p["kosten"] / p["stueck"], kurs=kurs,
+                               wert=w, gewinn=w - p["kosten"], gewinn_pct=(w / p["kosten"] - 1) if p["kosten"] else None,
+                               heute_pct=(kurs / _vorher(tk) - 1) if _vorher(tk) else None,
+                               anteil=w / float(wert.iloc[-1]) if float(wert.iloc[-1]) else 0.0))
+    positionen.sort(key=lambda x: -x["wert"])
+    jahre = max((idx[-1] - idx[0]).days / 365.25, 1 / 365.25)
+    w_end, e_end = float(wert.iloc[-1]), float(einzahlungen.iloc[-1])
+    jv = len(wert) - 2
+    while jv > 0 and abs(float(wert.iloc[jv]) - w_end) < 0.005:
+        jv -= 1
+    jv = max(jv, 0)
+    zu_seit = float(zufluss.iloc[jv + 1:].sum())
+    kz = dict(wert=w_end, bar=float(barwert.iloc[-1]), investiert=float(depotwert.iloc[-1]), einzahlungen=e_end,
+              gewinn=w_end - e_end, gewinn_pct=(w_end / e_end - 1) if e_end else None,
+              heute=float(w_end - wert.iloc[jv] - zu_seit) if len(wert) > 1 else 0.0,
+              heute_pct=float((w_end - zu_seit) / wert.iloc[jv] - 1) if len(wert) > 1 and wert.iloc[jv] > 0 else None,
+              twr=float(rendite_kurve.iloc[-1] / 100 - 1),
+              twr_pa=float((rendite_kurve.iloc[-1] / 100) ** (1 / jahre) - 1) if jahre >= 1 else None,
+              benchmark=float(benchmark_kurve.iloc[-1] / 100 - 1), benchmark_wert=float(benchmark_wert.iloc[-1]),
+              maxdd=float((rendite_kurve / rendite_kurve.cummax() - 1).min()), realisiert=realisiert, gebuehren=gebuehren, dividenden=dividenden,
+              steuer=steuer_schaetzen(steuer_basis),
+              stand=idx[-1])
+    verlauf = pd.DataFrame(dict(wert=wert, bar=barwert, depot=depotwert, einzahlungen=einzahlungen, rendite_kurve=rendite_kurve,
+                                benchmark_kurve=benchmark_kurve, benchmark_wert=benchmark_wert))
+    return dict(verlauf=verlauf, positionen=positionen, buchungen=alle, kennzahlen=kz)
+
+
+def letzter_kurs_eur(ticker, datum=None):
+    """Schlusskurs in Euro am Tag `datum` (oder am letzten Handelstag davor). Ohne Datum: aktuellster Kurs."""
+    ab = pd.Timestamp(datum) - pd.Timedelta(days=12) if datum else pd.Timestamp.today() - pd.Timedelta(days=12)
+    p = kurse_eur([ticker], ab)
+    if not len(p):
+        return None, None
+    s = p[ticker].dropna()
+    if datum:
+        s = s[s.index <= pd.Timestamp(datum)]
+    if not len(s):
+        return None, None
+    return float(s.iloc[-1]), s.index[-1]
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Analyse-Tool für Aktien und ETFs")
     ap.add_argument("ziel", help="Ticker (z.B. SAP.DE), Firmenname oder 'hamster'")

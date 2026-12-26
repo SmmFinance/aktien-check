@@ -132,6 +132,52 @@ def labor_daten():
         return None
 
 
+HEBEL_AB = "2005-01-01"     # Hebelchinese auf der iPad-Seite: tägliche Kurse ab hier
+DEPOT_AB = "2021-01-01"     # Musterdepot auf der iPad-Seite: Kurse in Euro ab hier
+
+
+def _liste(werte, nk=5):
+    return [None if v is None or (isinstance(v, float) and math.isnan(v)) else float(f"{v:.{nk}g}") for v in werte]
+
+
+def kurse_daten(screener_df=None):
+    """Tägliche Kurse für Hebelchinese und Musterdepot auf der iPad-Seite (web/kurse.json)."""
+    import pandas as pd
+    out = dict(stand=dt.date.today().strftime("%d.%m.%Y"))
+    try:
+        reihen = {}
+        for name, (t, art) in A.HEBEL_WERTE.items():
+            c = A.hebel_kurse(t)
+            c = c[c.index >= HEBEL_AB]
+            if len(c) > 30:
+                reihen[name] = c
+        df = pd.DataFrame(reihen)
+        df = df[df.index.weekday < 5]     # Wochenenden (nur Bitcoin) weglassen, spart Platz
+        out["hebel"] = dict(dates=[d.strftime("%Y-%m-%d") for d in df.index],
+                            werte={n: _liste(df[n].tolist()) for n in df.columns},
+                            art={n: A.HEBEL_WERTE[n][1] for n in df.columns}, ticker={n: A.HEBEL_WERTE[n][0] for n in df.columns},
+                            ezb=A.EZB_EINLAGE)
+    except Exception as e:
+        print("  Hebel-Kurse übersprungen:", e, flush=True)
+    try:
+        titel = {t: (n, art) for n, (t, art) in A.HEBEL_WERTE.items() if art in ("ETF", "ETC", "Aktie", "Krypto")}
+        if screener_df is not None:
+            for z in screener_df.to_dict("records"):
+                titel.setdefault(z["ticker"], (z["name"], "Aktie"))
+        for name, t in A.DEPOT_BENCHMARKS.items():
+            titel.setdefault(t, (name, "ETF"))
+        p = A.kurse_eur(list(titel), DEPOT_AB)
+        p = p[(p.index >= DEPOT_AB) & (p.index.weekday < 5)]
+        out["depot"] = dict(dates=[d.strftime("%Y-%m-%d") for d in p.index],
+                            titel={t: dict(name=titel[t][0], art=titel[t][1], k=_liste(p[t].tolist()),
+                                           div=[[d.strftime("%Y-%m-%d"), round(float(v), 4)] for d, v in A.dividenden_eur(t, DEPOT_AB).items()])
+                                   for t in p.columns if t in titel and p[t].notna().sum() > 20},
+                            benchmarks=A.DEPOT_BENCHMARKS)
+    except Exception as e:
+        print("  Depot-Kurse übersprungen:", e, flush=True)
+    return out
+
+
 def paket():
     ziel = os.path.join(ORDNER, "Aktien-Check.zip")
     with zipfile.ZipFile(ziel, "w", zipfile.ZIP_DEFLATED) as z:
@@ -185,6 +231,9 @@ def main():
     os.makedirs(WEB, exist_ok=True)
     with open(os.path.join(WEB, "data.json"), "w", encoding="utf-8") as f:
         json.dump(sauber(out), f, ensure_ascii=False, allow_nan=False)
+
+    with open(os.path.join(WEB, "kurse.json"), "w", encoding="utf-8") as f:
+        json.dump(sauber(kurse_daten(df)), f, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
 
     print("4/4 Download-Paket ...", flush=True)
     paket()

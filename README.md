@@ -15,6 +15,14 @@ Klappt der Start nicht, steht der Grund in `berichte/app_log.txt`.
 - Passwort vergessen: `.streamlit/secrets.toml` löschen, beim nächsten Start fragt die App nach einem neuen.
 - Die App ist nur auf deinem eigenen Rechner erreichbar (localhost), nicht von anderen Geräten im WLAN.
 
+## Die Seiten der App
+- **Entdecken**: Favoriten des Tages, Rangliste und deine Merkliste.
+- **Analyse**: Suche nach Name, WKN, ISIN oder Ticker, dann Urteil, Kennzahlen, Kursverlauf, Vergleich mit einem Index und Sparplan-Rückblick.
+- **Musterdepot**: Spielgeld-Depot mit echten Schlusskursen, rückwirkenden Käufen, Sparplänen und Dividenden, Depot-Check (Klumpenrisiko, 200-Tage-Linie), Rendite pro Jahr und CSV-Export. Gespeichert in `berichte/musterdepot.json`.
+- **Labor**: zwei Strategien seit 2004 vergleichen, auch als Sparplan, dazu ein Sparrechner.
+- **Hebelchinese**: zeigt, was ein Hebel (1× bis 10×) aus einem Wert gemacht hätte, mit Zinsen, Kosten und Reset, und wie oft sich ein Kauf über 1, 3 oder 5 Jahre gelohnt hätte.
+- **ETF-Hamster** und **So funktioniert's**.
+
 ## Über Claude oder per Kommandozeile
 Schreib im Projekt einfach z.B. **„Analysiere SAP“** oder **„Hamster-Check“**.
 Claude führt dann das Skript aus, sucht die aktuelle Nachrichtenlage (Politik, Zinsen, China, Russland)
