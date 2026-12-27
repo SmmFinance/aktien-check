@@ -56,7 +56,7 @@ def titel_daten(r):
     c = r["kurse"][-1260:]
     ma = r["kurse"].rolling(200).mean()[-1260:]
     i = r["info"]
-    return dict(ticker=r["ticker"], name=r["name"], etf=r["ist_etf"], waehrung=r["waehrung"], sektor=i.get("sector"),
+    return dict(ticker=r["ticker"], name=r["name"], etf=r["ist_etf"], etf_typ=r.get("etf_typ"), waehrung=r["waehrung"], sektor=i.get("sector"),
                 land=i.get("country"), kurs=r["p"].get("kurs"), p=r["p"] | {"signal_seit": None},
                 dates=[d.strftime("%Y-%m-%d") for d in c.index], close=[round(float(v), 2) for v in c],
                 ma=[None if math.isnan(v) else round(float(v), 2) for v in ma],
@@ -66,7 +66,8 @@ def titel_daten(r):
                 k_score=round(r["k_score"]), m_score=round(r["m_score"]), abdeckung=r["abdeckung"], urteil=r["urteil"],
                 erkl=r["erkl"], ampel=r["ampel"], timing=r["timing"], signal200=r["signal200"],
                 makro=[dict(label=l, wert=w, punkte=None if s is None else round(s), warum=y) for l, w, s, y in r["m_zeilen"]],
-                risiken=r["risiko_hinweise"], abzug=r["abzug"], div=i.get("dividendYield"))
+                risiken=r["risiko_hinweise"], abzug=r["abzug"], div=i.get("dividendYield"),
+                steckbrief=[[b, [list(z) for z in zeilen]] for b, zeilen in r.get("steckbrief", [])])
 
 
 STAERKE = {"Bewertung": "günstig bewertet", "Profitabilität": "sehr profitabel", "Wachstum": "wächst stark",
@@ -172,9 +173,20 @@ def kurse_daten(screener_df=None):
                             titel={t: dict(name=titel[t][0], art=titel[t][1], k=_liste(p[t].tolist()),
                                            div=[[d.strftime("%Y-%m-%d"), round(float(v), 4)] for d, v in A.dividenden_eur(t, DEPOT_AB).items()])
                                    for t in p.columns if t in titel and p[t].notna().sum() > 20},
-                            benchmarks=A.DEPOT_BENCHMARKS)
+                            benchmarks=A.DEPOT_BENCHMARKS, basiszins=A.BASISZINS)
+        for t, z in out["depot"]["titel"].items():   # steuerliche Einordnung für die Steuersimulation (Aktien rechnet das iPad selbst)
+            if z["art"] != "Aktie":
+                try:
+                    s_ = A.steuer_art(t, z["name"])
+                    z["st"] = [s_["kat"], s_["tf"], 1 if s_["thes"] else 0]
+                except Exception:
+                    pass
     except Exception as e:
         print("  Depot-Kurse übersprungen:", e, flush=True)
+    try:   # Labor: tägliche Indexkurse, damit das iPad jede Strategie mit jedem Index rechnen kann
+        out["labor"] = A.labor_tageskurse_web(A.labor_kurse())
+    except Exception as e:
+        print("  Labor-Kurse übersprungen:", e, flush=True)
     return out
 
 

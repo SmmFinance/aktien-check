@@ -273,7 +273,7 @@ def lade_laufband():
 
 @st.cache_data(ttl=6 * 3600, show_spinner=False)
 def lade_labor():
-    return A.labor_kurven()
+    return A.labor_kurse()
 
 
 @st.cache_data(ttl=24 * 3600, show_spinner=False)
@@ -330,6 +330,18 @@ def lade_kurse_eur(ticker, jahre):
 @st.cache_data(ttl=900, show_spinner=False)
 def lade_depot(depot_json):
     return A.depot_berechnen(json.loads(depot_json))
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def lade_steuer(depot_json):
+    d = json.loads(depot_json)
+    return A.steuer_simulation(d, lade_depot(depot_json))
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def lade_steuer_verkauf(depot_json, ticker, stueck, kurs):
+    d = json.loads(depot_json)
+    return A.steuer_verkauf_vorab(d, lade_depot(depot_json), ticker, stueck, kurs)
 
 
 MERKLISTE = os.path.join(A.REPORT_DIR, "merkliste.json")
@@ -578,7 +590,7 @@ with tab_analyse:
         v = [x for x in st.session_state["verlauf"] if x != r["ticker"]]
         st.session_state["verlauf"] = ([r["ticker"]] + v)[:6]
         info, p = r["info"], r["p"]
-        teile = ["ETF" if r["ist_etf"] else "Aktie"] + [x for x in (info.get("sector"), info.get("country")) if x]
+        teile = [({"thema": "Themen-ETF", "klassisch": "Klassischer ETF"}.get(r.get("etf_typ"), "ETF")) if r["ist_etf"] else "Aktie"] + [x for x in (info.get("sector"), info.get("country")) if x]
         kurs = f'{A.fmt(p["kurs"], nk=2)} {r["waehrung"]}' if p else ""
         md(f'<div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:8px;margin:1.2rem 0 1rem;'
            f'padding-top:1rem;border-top:1px solid {C["line"]}">'
@@ -586,7 +598,19 @@ with tab_analyse:
            f'<span class="mono muted" style="font-size:1rem">{e(r["ticker"])}</span></h2></div>'
            f'<div style="font-size:1.6rem">{e(kurs)}</div></div>')
 
+        # Eigene Gewichtung für diesen Wert (gespeichert in berichte/gewichte.json)
+        gew_std = {g: round(w * 100) for g, (w, _) in r["gruppen"].items()}
+        gew_eigen = A.gewichte_laden().get(r["ticker"])
+        if gew_eigen and set(gew_eigen) == set(gew_std):
+            note_e = A.note_mit_gewichten(r["k_teil"], gew_eigen)
+            if note_e is not None:
+                u_, er_ = A.urteil_bestimmen(note_e, r["abdeckung"], r.get("signal200"))
+                r = dict(r, k_score_std=r["k_score"], urteil_std=r["urteil"], k_score=note_e, urteil=u_, erkl=er_, gew_eigen=gew_eigen)
         farbe, label = URTEIL[r["urteil"]]
+        if r.get("gew_eigen"):
+            f_s, l_s = URTEIL[r["urteil_std"]]
+            md(f'<p class="small" style="margin:0 0 6px;color:{C["gold"]}">Mit deiner eigenen Gewichtung für diesen Wert. '
+               f'Mit der Standard-Gewichtung: Note {r["k_score_std"]:.0f}, {l_s}.</p>')
         md(f'<div class="verdict" style="background:{C.get(farbe + "bg", C["grid"])};border-color:{C[farbe]}55">'
            f'<div class="eyebrow" style="color:{C[farbe]}">Ergebnis</div><div class="titel" style="color:{C[farbe]}">{label}</div>'
            f'<div style="margin-top:6px">{e(r["erkl"])} {e(r["timing"])}</div></div>')
@@ -602,7 +626,7 @@ with tab_analyse:
 
         sig = r.get("signal200")
         a_f = AMPEL[r["ampel"]]
-        kacheln = [("Note aus den Kennzahlen", f'{r["k_score"]:.0f}', score_farbe(r["k_score"]), "von 100"),
+        kacheln = [("Note aus den Kennzahlen", f'{r["k_score"]:.0f}', score_farbe(r["k_score"]), "von 100, eigene Gewichtung" if r.get("gew_eigen") else "von 100"),
                    ("Marktumfeld", f'{r["m_score"]:.0f}', a_f, f'Ampel {r["ampel"].lower()}'),
                    ("200-Tage-Linie", ("über" if sig["ueber"] else "unter") if sig else "–",
                     ("good" if sig["ueber"] else "bad") if sig else "muted",
@@ -620,6 +644,17 @@ with tab_analyse:
         if dtext:
             df_ = "good" if "reicht für" in dtext else "warn"
             md(f'<div class="signal" style="margin-top:10px;background:{C[df_ + "bg"]};border-color:{C[df_]}55">{e(dtext)}</div>')
+
+        sb_ = r.get("steckbrief") or []
+        if sb_:
+            st.write("")
+            st.markdown("### Kennzahlen auf einen Blick")
+            md('<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:12px">' + "".join(
+                f'<div class="card"><div class="eyebrow" style="margin-bottom:6px">{e(bereich)}</div><table class="rank">' + "".join(
+                    f'<tr><td>{e(k_)}' + (f'<br><span class="small muted">{e(h_)}</span>' if h_ else "") +
+                    f'</td><td class="r" style="white-space:nowrap"><b>{e(v_)}</b></td></tr>' for k_, v_, h_ in zeilen) + "</table></div>"
+                for bereich, zeilen in sb_) + "</div>")
+            md('<p class="small muted" style="margin-top:6px">Rohdaten von Yahoo Finance, teils lückenhaft oder verzögert. „–“ heißt: Yahoo liefert den Wert nicht.</p>')
 
         c = r["kurse"]
         if len(c):
@@ -703,12 +738,42 @@ with tab_analyse:
         with links:
             st.markdown("### Kennzahlen")
             balken = ""
+            gew_anz = r.get("gew_eigen") or gew_std
+            gew_summe = sum(gew_anz.values()) or 1
             for gname, (g, zeilen) in r["gruppen"].items():
                 s = r["k_teil"][gname]
-                balken += (f'<div class="bar"><span>{gname} <span class="small muted">{g * 100:.0f} %</span></span>'
+                balken += (f'<div class="bar"><span>{gname} <span class="small muted">{gew_anz.get(gname, 0) / gew_summe * 100:.0f} %</span></span>'
                            f'<div class="track"><span style="width:{s or 0}%;background:{C[score_farbe(s)]}"></span></div>'
                            f'<span class="mono" style="text-align:right">{"–" if s is None else f"{s:.0f}"}</span></div>')
             md(f'<div class="card">{balken}</div>')
+            with st.expander("Gewichtung für diesen Wert anpassen", icon=":material/tune:", expanded=bool(r.get("gew_eigen"))):
+                md('<p class="small muted" style="margin-top:0">Stell ein, wie wichtig dir jeder Bereich bei diesem Wert ist. '
+                   'Die Note und das Ergebnis oben rechnen sich mit deinen Gewichten neu. Gilt nur für diesen Wert, die Rangliste bleibt beim Standard.</p>')
+                basis = r.get("gew_eigen") or gew_std
+                neu_g = {}
+                sp_ = st.columns(2)
+                for i_, gname in enumerate(gew_std):
+                    neu_g[gname] = sp_[i_ % 2].slider(f"{gname} (Standard {gew_std[gname]} %)", 0, 100, int(round(basis.get(gname, gew_std[gname]))), 5,
+                                                      key=f'gew_{r["ticker"]}_{gname}')
+                summe_g = sum(neu_g.values())
+                note_v = A.note_mit_gewichten(r["k_teil"], neu_g) if summe_g else None
+                if not summe_g:
+                    st.warning("Mindestens ein Bereich braucht ein Gewicht über 0 %.")
+                else:
+                    u_v, _ = A.urteil_bestimmen(note_v if note_v is not None else 50, r["abdeckung"], r.get("signal200"))
+                    md(f'<p style="margin:4px 0">Summe {summe_g} %' + ("" if summe_g == 100 else ", wird auf 100 % umgerechnet") +
+                       f'. Note mit diesen Gewichten: <b>{"–" if note_v is None else f"{note_v:.0f}"}</b> ({URTEIL[u_v][1]}), '
+                       f'mit Standard: {r.get("k_score_std", r["k_score"]):.0f}.</p>')
+                b1, b2 = st.columns(2)
+                if b1.button("Für diesen Wert speichern", icon=":material/save:", disabled=not summe_g, width="stretch", key=f'gew_save_{r["ticker"]}'):
+                    A.gewichte_speichern(r["ticker"], neu_g)
+                    st.rerun()
+                if b2.button("Zurück auf Standard", icon=":material/restart_alt:", disabled=not r.get("gew_eigen") and neu_g == gew_std,
+                             width="stretch", key=f'gew_std_{r["ticker"]}'):
+                    A.gewichte_speichern(r["ticker"], None)
+                    for gname in gew_std:
+                        st.session_state.pop(f'gew_{r["ticker"]}_{gname}', None)
+                    st.rerun()
             with st.expander("Alle Kennzahlen im Detail"):
                 st.dataframe(pd.DataFrame([{"Bereich": gname, "Kennzahl": l, "Wert": A.fmt(w, a), "Punkte": "–" if s is None else f"{s:.0f}"}
                                            for gname, (g, zeilen) in r["gruppen"].items() for l, w, a, s in zeilen]),
@@ -768,6 +833,123 @@ def depot_aendern(fn):
 def neue_id(d):
     d["nummer"] = int(d.get("nummer", 0)) + 1
     return str(d["nummer"])
+
+
+def steuer_bereich(depot, R):
+    """Steuerübersicht wie bei einer deutschen Bank: Jahre, Töpfe, Freistellungsauftrag, Erstattungen, Verkauf vorab durchrechnen."""
+    dj = json.dumps(depot, sort_keys=True)
+    try:
+        with st.spinner("Rechne die Steuern durch …"):
+            S = lade_steuer(dj)
+    except Exception as err:
+        st.warning(f"Die Steuer konnte gerade nicht berechnet werden ({type(err).__name__}).")
+        return
+    if not S["jahre"]:
+        md('<p class="muted">Noch keine steuerlich relevanten Buchungen.</p>')
+        return
+    jahre = sorted(S["jahre"], reverse=True)
+    heute_j = dt.date.today().year
+    jahre_sichtbar = [j for j in jahre if j <= heute_j] or jahre
+    jahr = st.segmented_control("Jahr", jahre_sichtbar, required=True, default=jahre_sichtbar[0], key="steuer_jahr",
+                                format_func=lambda j: f"{j}" + (" (bis jetzt)" if j == heute_j else ""))
+    J = S["jahre"][jahr]
+    sz = S["saetze"]
+    kacheln = [("Gezahlte Steuern", eur(J["steuer"]), f'Abgeltungsteuer {eur(J["kapest"])} · Soli {eur(J["soli"])}' + (f' · Kirche {eur(J["kist"])}' if J["kist"] > 0.004 else "")),
+               ("Kapitalerträge", eur(J["ertrag"]), "nach Verlustverrechnung und Teilfreistellung"),
+               ("Freistellungsauftrag", f'{eur(J["fsa_genutzt"], 0)} von {eur(J["fsa"], 0)}', f'frei: {eur(J["fsa"] - J["fsa_genutzt"], 0)}'),
+               ("Erstattet im Jahr", eur(J["erstattungen"]), "durch spätere Verluste")]
+    md('<div class="kpis">' + "".join(f'<div class="kpi"><div class="k">{k}</div><div class="v">{v}</div><div class="u">{u}</div></div>'
+                                      for k, v, u in kacheln) + "</div>")
+    st.write("")
+    a, b = st.columns(2)
+    zeilen = [("Gewinne aus Aktienverkäufen", J["aktien_gewinne"]), ("Verluste aus Aktienverkäufen", -J["aktien_verluste"]),
+              ("Dividenden und Ausschüttungen", J["dividenden"]), ("Vorabpauschale (thesaurierende Fonds)", J["vorabpauschale"]),
+              ("Gewinne aus Fonds, ETFs und ETCs", J["fonds_gewinne"]), ("Sonstige Verluste", -J["sonst_verluste"]),
+              ("Verlustvortrag aus dem Vorjahr", -(J["topf_aktie_start"] + J["topf_sonst_start"])),
+              ("Steuerfrei durch Teilfreistellung (nicht enthalten)", J["steuerfrei_tf"])]
+    a.markdown("##### Erträge im Jahr")
+    a.markdown('<table class="rank">' + "".join(f'<tr><td>{e(t)}</td><td class="r">{eur(v, vorzeichen=True) if "nicht enthalten" not in t else eur(v)}</td></tr>'
+                                                 for t, v in zeilen if abs(v) > 0.004) +
+               f'<tr><td><b>Steuerpflichtig nach Freibetrag</b></td><td class="r"><b>{eur(J["bemessung"])}</b></td></tr></table>', unsafe_allow_html=True)
+    b.markdown("##### Verrechnungstöpfe am Jahresende")
+    b.markdown(f'<table class="rank"><tr><td>Aktienverlusttopf</td><td class="r">{eur(J["topf_aktie_ende"])}</td></tr>'
+               f'<tr><td>Allgemeiner Verlusttopf</td><td class="r">{eur(J["topf_sonst_ende"])}</td></tr>'
+               f'<tr><td>Ausländische Quellensteuer gezahlt</td><td class="r">{eur(J["qst_gezahlt"])}</td></tr>'
+               f'<tr><td>davon angerechnet</td><td class="r">{eur(J["qst_angerechnet"])}</td></tr></table>'
+               '<p class="small muted">Aktienverluste dürfen nur mit Aktiengewinnen verrechnet werden, der allgemeine Topf mit allem. '
+               'Was übrig bleibt, nimmt die Bank automatisch ins nächste Jahr mit.</p>', unsafe_allow_html=True)
+
+    # Was kann ich mir zurückholen?
+    tipps = []
+    if J["topf_aktie_ende"] + J["topf_sonst_ende"] > 1:
+        tipps.append(("warn", f'Offene Verluste von {eur(J["topf_aktie_ende"] + J["topf_sonst_ende"])}. Hast du Gewinne bei einer anderen Bank, '
+                              'beantrage bis 15.12. eine Verlustbescheinigung. Dann verrechnet das Finanzamt sie mit der Steuererklärung (Anlage KAP).'))
+    qz = [x for x in S["quellensteuer_zurueck"] if x["datum"][:4] == str(jahr)]
+    if qz:
+        summe_q = sum(x["betrag"] for x in qz)
+        laender = sorted({x["land"] for x in qz if x["land"]})
+        tipps.append(("warn", f'Zu viel ausländische Quellensteuer: {eur(summe_q)} ({", ".join(laender)}). Über 15 % rechnet Deutschland nicht an, '
+                              'den Rest kannst du beim ausländischen Finanzamt zurückfordern. Lohnt sich meist erst ab größeren Beträgen.'))
+    frei = J["fsa"] - J["fsa_genutzt"]
+    if frei > 50 and J["ertrag"] < J["fsa"]:
+        tipps.append(("good", f'{eur(frei, 0)} Freibetrag sind noch frei. Steuerfrei könntest du noch so viel Gewinn mitnehmen '
+                              '(Verkaufen und gleich wieder kaufen, um den Einstandskurs zu erhöhen).'))
+    if J["steuer"] > 0:
+        tipps.append(("muted", 'Liegt dein persönlicher Steuersatz unter 25 % (z. B. Azubi, Student, Rente), kannst du mit der Günstigerprüfung '
+                               'in der Steuererklärung Steuer zurückbekommen.'))
+    pv = [x for x in S["privat"] if x["datum"][:4] == str(jahr) and not x.get("gedacht")]
+    if pv:
+        pfl = sum(x["pflichtig"] for x in pv)
+        tipps.append(("muted", f'Gold und Krypto: {eur(sum(x["steuerfrei"] for x in pv))} steuerfrei (länger als 1 Jahr gehalten)'
+                               + (f', {eur(pfl)} innerhalb eines Jahres. Das musst du selbst in der Steuererklärung angeben, '
+                                  'unter 1.000 € Gewinn im Jahr bleibt es steuerfrei.' if abs(pfl) > 0.004 else ".")))
+    md("<h5 style='margin-top:1rem'>Was du dir zurückholen oder sparen kannst</h5>")
+    if tipps:
+        md('<div class="card">' + "".join(
+            f'<div style="display:grid;grid-template-columns:14px minmax(0,1fr);gap:10px;padding:6px 0">'
+            f'<span class="dot" style="background:{C[f_]};margin-top:8px"></span><span>{e(t_)}</span></div>' for f_, t_ in tipps) + "</div>")
+    else:
+        md('<p class="small muted">Für dieses Jahr gibt es nichts zurückzuholen.</p>')
+
+    # Steuerbuchungen
+    bu = [x for x in S["buchungen"] if x["datum"][:4] == str(jahr) and not x.get("gedacht")]
+    if bu:
+        md("<h5 style='margin-top:1rem'>Steuerbuchungen</h5>")
+        md('<div class="card" style="padding:6px 8px;max-height:360px;overflow-y:auto"><table class="rank"><tr><th>Datum</th><th>Anlass</th>'
+           '<th>Wertpapier</th><th class="r">Steuerpflichtiger Ertrag</th><th class="r">Steuer</th></tr>' + "".join(
+               f'<tr><td class="mono small">{dt.date.fromisoformat(x["datum"]):%d.%m.%Y}</td><td>{e(x["anlass"])}</td><td>{e(x["name"] or "")}</td>'
+               f'<td class="r">{eur(x["ertrag"], vorzeichen=True)}</td>'
+               f'<td class="r">{"Erstattung " + eur(-x["steuer"]) if x["steuer"] < -0.004 else eur(x["steuer"]) if x["steuer"] > 0.004 else "0,00 €"}</td></tr>'
+               for x in reversed(bu)) + "</table></div>")
+
+    # Verkauf vorab durchrechnen (Steuersimulation in der Ordermaske)
+    if R["positionen"]:
+        md("<h5 style='margin-top:1.2rem'>Verkauf vorab durchrechnen</h5>")
+        v1, v2 = st.columns([2, 1])
+        pos_w = v1.selectbox("Position", R["positionen"], format_func=lambda p_: f'{p_["name"]} ({A.fmt(p_["stueck"], nk=4 if p_["stueck"] % 1 else 0)} Stk.)',
+                             key="steuer_pos")
+        n_ = v2.number_input("Stück", min_value=0.0, max_value=float(pos_w["stueck"]), value=float(pos_w["stueck"]), key=f'steuer_n_{pos_w["ticker"]}')
+        if n_ > 0:
+            V_ = lade_steuer_verkauf(dj, pos_w["ticker"], float(n_), float(pos_w["kurs"]))
+            if V_["privat"]:
+                pr = V_["privat"]
+                txt = (f'{e(pos_w["name"])} ist {e(V_["art"]["text"])}. Die Bank zieht keine Steuer ab. '
+                       f'Steuerfreier Gewinn: {eur(pr["steuerfrei"])}' + (f', innerhalb eines Jahres: {eur(pr["pflichtig"])} (in der Steuererklärung angeben, Freigrenze 1.000 €)'
+                                                                          if abs(pr["pflichtig"]) > 0.004 else "") + ".")
+                md(f'<div class="card"><p style="margin:0">{txt}</p><p class="small muted" style="margin:6px 0 0">Erlös {eur(V_["erloes"])}</p></div>')
+            else:
+                kach = [("Erlös", eur(V_["erloes"]), f'{A.fmt(n_, nk=4 if n_ % 1 else 0)} × {eur(pos_w["kurs"])} minus Gebühr'),
+                        ("Steuerpflichtiger Gewinn", eur(V_["ertrag"], vorzeichen=True), e(V_["art"]["text"])),
+                        ("Steuer", ("Erstattung " + eur(-V_["steuer"])) if V_["steuer"] < -0.004 else eur(V_["steuer"]),
+                         f'Freibetrag danach noch {eur(V_["fsa_nachher"], 0)}'),
+                        ("Bleibt dir", eur(V_["netto"]), "nach Steuern")]
+                md('<div class="kpis">' + "".join(f'<div class="kpi"><div class="k">{k}</div><div class="v">{v}</div><div class="u">{u}</div></div>'
+                                                  for k, v, u in kach) + "</div>")
+            md('<p class="small muted">Gerechnet zum letzten Schlusskurs. Wie bei der Bank gilt: Was zuerst gekauft wurde, wird zuerst verkauft (FIFO). '
+               'Bei Fonds ist schon versteuerte Vorabpauschale abgezogen.</p>')
+    md('<p class="small muted">Vereinfachte Simulation: Abgeltungsteuer 25 % plus Soli, Kirchensteuer nach Einstellung, Teilfreistellung 30 % für Aktienfonds, '
+       f'Vorabpauschale mit dem Basiszins des BMF, Quellensteuer nach Börsenplatz geschätzt. Freistellungsauftrag und Kirchensteuer stellst du unter '
+       '„Ein-/Auszahlung & Einstellungen“ ein. Keine Steuerberatung.</p>')
 
 
 with tab_depot:
@@ -1044,7 +1226,7 @@ with tab_depot:
 
             # Sparpläne, Buchungen, Einstellungen
             st.write("")
-            t1, t2, t3 = st.tabs(["Sparpläne", "Buchungen", "Ein-/Auszahlung & Einstellungen"])
+            t1, t2, t4, t3 = st.tabs(["Sparpläne", "Buchungen", "Steuern", "Ein-/Auszahlung & Einstellungen"])
             with t1:
                 plaene = [sp for sp in depot["sparplaene"] if not sp.get("fortgesetzt")]
                 if plaene:
@@ -1172,9 +1354,17 @@ with tab_depot:
                         bm_namen = list(A.DEPOT_BENCHMARKS)
                         bm = st.selectbox("Vergleichen mit", bm_namen, index=bm_namen.index(bm_name) if bm_name in bm_namen else 0)
                         geb = st.number_input("Ordergebühr (€)", min_value=0.0, max_value=50.0, value=float(depot["gebuehr"]), step=0.5)
+                        fsa_ = st.number_input("Freistellungsauftrag (€ pro Jahr)", min_value=0.0, max_value=2000.0,
+                                               value=float(depot.get("freistellung", 1000.0)), step=100.0,
+                                               help="Bis 1.000 € im Jahr bleiben Kapitalerträge steuerfrei, bei Ehepaaren 2.000 €. "
+                                                    "Hast du mehrere Banken, teilst du den Betrag auf.")
+                        ki_namen = {0.0: "keine", 0.08: "8 % (Bayern, Baden-Württemberg)", 0.09: "9 % (übrige Länder)"}
+                        ki_ = st.selectbox("Kirchensteuer", list(ki_namen), format_func=ki_namen.get,
+                                           index=list(ki_namen).index(float(depot.get("kirche", 0.0))) if float(depot.get("kirche", 0.0)) in ki_namen else 0)
                         if st.form_submit_button("Speichern"):
                             def _e(d):
                                 d["name"], d["benchmark"], d["gebuehr"] = name, A.DEPOT_BENCHMARKS[bm], float(geb)
+                                d["freistellung"], d["kirche"] = float(fsa_), float(ki_)
                             depot_aendern(_e)
                             st.rerun()
                     with st.expander("Depot zurücksetzen"):
@@ -1184,17 +1374,16 @@ with tab_depot:
                             lade_depot.clear()
                             st.rerun()
                         md('<p class="small muted">Das alte Depot wird als Sicherung im Ordner „berichte“ aufgehoben.</p>')
-            gewinn_steuer = K.get("steuer", 0.0)
-            md(f'<p class="hinweis">Kurse: Schlusskurse von Yahoo Finance, Fremdwährungen in Euro umgerechnet. Steuern sind nicht abgezogen '
-               f'(grob: 26,375 % Abgeltungsteuer mit Soli auf Verkaufsgewinne und Dividenden über 1.000 € im Jahr'
-               f'{", bisher geschätzt " + eur(gewinn_steuer, 0) if gewinn_steuer > 0 else ""}). '
-               f'Spielgeld, keine echten Orders. Keine Anlageberatung.</p>')
+            with t4:
+                steuer_bereich(depot, R)
+            md(f'<p class="hinweis">Kurse: Schlusskurse von Yahoo Finance, Fremdwährungen in Euro umgerechnet. Die Steuern rechnet der Reiter '
+               f'„Steuern“ durch, vom Bargeld werden sie hier nicht abgezogen. Spielgeld, keine echten Orders. Keine Anlage- oder Steuerberatung.</p>')
 
 
 # ---------------------------------------------------------------- Labor
 with tab_labor:
     kopf("Strategien im Vergleich", 'Das <span class="gold">Labor</span>',
-         "Wähle zwei Strategien und sieh, wie sich 1.000 € damit seit 2004 entwickelt hätten. "
+         "Wähle zwei Strategien und bei jeder den Index, z. B. den ETF-Hamster mit Nasdaq 100 statt MDAX. So siehst du, wie sich 1.000 € seit 2004 entwickelt hätten. "
          "Vergangene Ergebnisse sagen nichts Sicheres über die Zukunft.")
     try:
         with st.spinner("Rechne die Strategien nach …"):
@@ -1203,31 +1392,48 @@ with tab_labor:
         K = None
         st.error(f"Die Kursdaten ließen sich gerade nicht laden ({type(err).__name__}). Bitte später noch einmal versuchen.")
     if K is not None and len(K):
-        namen = list(A.LABOR_STRATEGIEN)
+        regeln = list(A.LABOR_REGELN)
+        idx_namen = list(A.LABOR_INDIZES) + ["Gold"]
         w1, w2, w3 = st.columns([1.2, 1.2, 1.4])
-        a_name = w1.selectbox("Strategie A", namen, index=namen.index("ETF-Hamster 2.0"))
-        b_name = w2.selectbox("Strategie B", namen, index=namen.index("DAX kaufen & halten"))
+
+        def strategie_wahl(sp, seite, regel_std, idx_std):
+            regel = sp.selectbox(f"Strategie {seite}", regeln, index=regeln.index(regel_std), key=f"lab_{seite}")
+            felder = A.LABOR_REGELN[regel][1]
+            spalten = sp.columns(len(felder))
+            idx = []
+            for i, ((feld, std_), c_) in enumerate(zip(felder, spalten)):
+                std_ = idx_std[i] if regel == regel_std and i < len(idx_std) else std_
+                idx.append(c_.selectbox(feld if len(felder) > 1 else "Index", idx_namen, index=idx_namen.index(std_),
+                                        key=f"lab_{seite}_{regel}_{i}", format_func=lambda x: "Gold (in Euro)" if x == "Gold" else x))
+            return regel, tuple(idx)
+        a_regel, a_idx = strategie_wahl(w1, "A", "ETF-Hamster 2.0", ("MDAX", "DAX"))
+        b_regel, b_idx = strategie_wahl(w2, "B", "Kaufen & halten", ("DAX",))
         zr = w3.segmented_control("Zeitraum", ["Alles", "10 J.", "5 J.", "3 J.", "1 J."], required=True, default="Alles") or "Alles"
-        if zr != "Alles":
-            ab_ = K.index[-1] - pd.DateOffset(years=int(zr.split()[0]))
-            Kz = K[K.index >= ab_]
-        else:
-            Kz = K
+        a_name, b_name = A.labor_name(a_regel, a_idx), A.labor_name(b_regel, b_idx)
+        info = {a_name: (a_regel, a_idx), b_name: (b_regel, b_idx)}
+        info.update({A.labor_name(r_, i_): (r_, i_) for r_, i_ in A.LABOR_STANDARD})
+        ab_ = K.index[-1] - pd.DateOffset(years=int(zr.split()[0])) if zr != "Alles" else K.index[0]
+        alle = {n: A.labor_kurve(K, r_, i_) for n, (r_, i_) in info.items()}
+        alle = {n: k_[k_.index >= ab_].dropna() for n, k_ in alle.items()}
+        Kz = pd.DataFrame({n: alle[n] for n in dict.fromkeys([a_name, b_name])}).dropna()
         Kz = Kz / Kz.iloc[0] * 1000
+        namen = list(info)
         farben = {a_name: C["gold"], b_name: C["mdax"]}
+        if Kz.index[0] > ab_ + pd.Timedelta(days=10):
+            md(f'<p class="small muted">Für diese Auswahl gibt es Kurse erst ab {Kz.index[0]:%m/%Y}, darum startet der Vergleich dort.</p>')
         log = st.toggle("Logarithmische Skala", value=zr == "Alles", help="Bei langen Zeiträumen sind gleiche prozentuale Schritte dann gleich hoch.")
         fig = go.Figure()
         for n in dict.fromkeys([a_name, b_name]):
             fig.add_trace(go.Scatter(x=Kz.index, y=Kz[n], name=n, line=dict(color=farben[n], width=2),
                                      hovertemplate=n + ": %{y:,.0f} €<extra></extra>"))
         if log:
-            log_achse(fig, Kz[[a_name, b_name]].values.ravel())
+            log_achse(fig, Kz[list(dict.fromkeys([a_name, b_name]))].values.ravel())
         st.plotly_chart(linie(chart_stil(fig, 380)), width="stretch", config=CHART_CFG)
 
         kart = st.columns(2)
         for sp, n in zip(kart, [a_name, b_name]):
             z = A.labor_kennzahlen(Kz[n])
-            text, gruppe = A.LABOR_STRATEGIEN[n]
+            text, gruppe = A.labor_text(*info[n]), A.LABOR_REGELN[info[n][0]][0]
             werte = [("Rendite p.a.", pz(z["rendite"])), ("Schwankung p.a.", A.fmt(z["vola"], "pct")),
                      ("Größter Verlust", pz(z["maxdd"])), ("Aus 1.000 € wurden", f'{A.fmt(z["endwert"], nk=0)} €')]
             sp.markdown(f'<div class="card"><div class="eyebrow">{e(gruppe)}</div>'
@@ -1252,10 +1458,10 @@ with tab_labor:
 
         st.markdown("### Alle Strategien im gewählten Zeitraum")
         zeilen = ""
-        tab = sorted(((n, A.labor_kennzahlen(Kz[n])) for n in namen), key=lambda x: -(x[1]["rendite"] or -9))
+        tab = sorted(((n, A.labor_kennzahlen(alle[n])) for n in namen), key=lambda x: -(x[1]["rendite"] or -9))
         for n, z in tab:
             mark = f' style="color:{farben[n]}"' if n in farben else ""
-            zeilen += (f'<tr><td{mark}><b>{e(n)}</b><br><span class="small muted">{e(A.LABOR_STRATEGIEN[n][1])}</span></td>'
+            zeilen += (f'<tr><td{mark}><b>{e(n)}</b><br><span class="small muted">{e(A.LABOR_REGELN[info[n][0]][0])}{" · ab " + f"{alle[n].index[0]:%m/%Y}" if len(alle[n]) and alle[n].index[0] > ab_ + pd.Timedelta(days=10) else ""}</span></td>'
                        f'<td class="r">{pz(z["rendite"])}</td><td class="r">{A.fmt(z["vola"], "pct")}</td>'
                        f'<td class="r">{pz(z["maxdd"])}</td><td class="r">{A.fmt(z["endwert"], nk=0)} €</td></tr>')
         md(f'<div class="card" style="padding:6px 8px;overflow-x:auto"><table class="rank"><tr><th>Strategie</th><th class="r">Rendite p.a.</th>'
@@ -1311,8 +1517,9 @@ with tab_labor:
                'mit Jahren von −40 % bis +30 % dazwischen. Ohne Steuern und Kosten, keine Garantie.</p>')
 
         md(f'<p class="hinweis">Daten {K.index[0]:%m/%Y} bis {K.index[-1]:%d.%m.%Y} von Yahoo Finance. '
-           'Vereinfacht: keine Kosten, keine Steuern, kein Zins auf Bargeld. DAX und MDAX enthalten Dividenden, S&P 500 und Nasdaq 100 nicht '
-           '(und sind in Dollar gerechnet). Häufiges Handeln wie bei Mad Monday kostet in echt deutlich mehr. Keine Anlageberatung.</p>')
+           'Vereinfacht: keine Kosten, keine Steuern, kein Zins auf Bargeld. DAX, MDAX, SDAX und TecDAX enthalten Dividenden, alle anderen Indizes nicht. '
+           'Ausländische Indizes sind in ihrer Währung gerechnet (S&P 500, Nasdaq, Dow in Dollar, Nikkei in Yen), Gold in Euro. '
+           'Häufiges Handeln wie bei Mad Monday kostet in echt deutlich mehr. Keine Anlageberatung.</p>')
 
 
 
@@ -1351,6 +1558,16 @@ with tab_hebel:
     gebuehr = a3.number_input("Produktkosten p.a. (%)", min_value=0.0, max_value=5.0, value=0.5, step=0.25,
                               help="Laufende Gebühr des Emittenten, bei Faktor-Zertifikaten oft 0,3 bis 1 % pro Jahr.") / 100
     md(f'<p class="small muted" style="margin:-.3rem 0 .6rem">{e(A.HEBEL_ARTEN[art][1])}</p>')
+    with st.expander("Was ist ein Faktor-Zertifikat, was ist Knock-out oder Kredit?", icon=":material/help:"):
+        HE_KARTEN = [["Faktor-Zertifikat", "Hebel jeden Tag gleich", ["Ein Wertpapier einer Bank, das die <b>Tagesbewegung</b> eines Werts mit einem festen Faktor vervielfacht. Beispiel Faktor 3 auf den DAX: Der DAX steigt heute 1 %, das Zertifikat steigt etwa 3 %.", "Der Hebel wird <b>jeden Abend neu eingestellt</b>. Darum ist er immer gleich groß, egal wie weit der Kurs schon gelaufen ist.", "Es gibt keine feste Knock-out-Schwelle. Fällt der Wert an einem Tag sehr stark, greift eine Notbremse (Reset). Ein großer Teil des Geldes kann trotzdem weg sein.", "Haken: Auf und Ab ohne klare Richtung kostet Geld (Volatilitätsverlust). Eher für kurze, klare Trends."]], ["Knock-out-Zertifikat", "auch Turbo genannt, Hebel nur beim Kauf", ["Die Bank streckt den Großteil des Geldes vor. Du bezahlst nur den Abstand zwischen Kurs und <b>Basispreis</b>. Beispiel: DAX bei 24.000, Basispreis 20.000. Du zahlst nur für die 4.000 Punkte Abstand, das ergibt etwa Hebel 6.", "Der Hebel ist <b>nur beim Kauf</b> fest. Steigt der Kurs, wird er kleiner. Fällt der Kurs, wird er größer.", "Berührt der Kurs die <b>Knock-out-Schwelle</b>, ist der Schein sofort weg oder fast nichts mehr wert. Das gilt auch dann, wenn der Kurs danach wieder steigt.", "Kosten: Zinsen auf das vorgestreckte Geld. Die Bank verschiebt dafür jeden Tag den Basispreis ein kleines Stück."]], ["Kredit", "Wertpapierkredit, Hebel nur beim Kauf", ["Du leihst dir Geld bei deiner Bank und kaufst damit zusätzlich Aktien oder ETFs. 1.000 € eigenes Geld plus 1.000 € Kredit ergibt Hebel 2.", "Wie beim Knock-out gilt der Hebel nur beim Kauf. Auf den geliehenen Teil zahlst du laufend Zinsen.", "Fällt der Depotwert zu stark, verlangt die Bank mehr Sicherheit oder verkauft selbst (Nachschuss, „Margin Call“). Du kannst mehr verlieren als dein eigenes Geld."]]]
+        HE_VGL = [["", "Faktor-Zertifikat", "Knock-out / Kredit"], ["Hebel", "bleibt jeden Tag gleich", "nur beim Kauf, ändert sich danach"], ["Kurs geht hin und her", "verliert Wert", "kaum Nachteil"], ["Starker Absturz", "Notbremse, hoher Verlust", "Knock-out, Geld weg"], ["Laufende Kosten", "Gebühr und Zinsen im Kurs", "Zinsen auf den geliehenen Teil"]]
+        md('<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">' + "".join(
+            f'<div class="card"><h3 style="margin:0">{t}</h3><p class="small muted" style="margin:2px 0 8px">{u}</p>'
+            + "".join(f'<p style="margin:0 0 8px;font-size:.92rem">{x}</p>' for x in pkte) + "</div>" for t, u, pkte in HE_KARTEN) + "</div>")
+        md('<table class="rank" style="margin-top:12px">' + "".join(
+            ("<tr>" + "".join(f"<th>{c}</th>" for c in z) + "</tr>") if i == 0 else
+            (f"<tr><td><b>{z[0]}</b></td><td>{z[1]}</td><td>{z[2]}</td></tr>") for i, z in enumerate(HE_VGL)) + "</table>")
+        md('<p class="small muted" style="margin-top:10px">Hier im Rechner: <b>Faktor-Zertifikat</b> rechnet den täglich neu eingestellten Hebel. <b>Knock-out / Kredit</b> rechnet beide gleich: Hebel nur beim Kauf, Zinsen auf den geliehenen Teil, und weg ist die Position erst, wenn das eigene Geld aufgebraucht ist. Echte Knock-out-Scheine fallen meist schon früher weg. Hebelprodukte sind sehr riskant. Keine Anlageberatung.</p>')
 
     ticker = A.HEBEL_WERTE[wahl][0] if wahl in A.HEBEL_WERTE else wahl.rsplit("(", 1)[1].rstrip(")")
     try:
@@ -1583,8 +1800,9 @@ with tab_info:
     kopf("Anleitung", 'So <span class="gold">funktioniert\'s</span>')
     a, b = st.columns(2)
     a.markdown(f"""<div class="card"><div class="eyebrow">Note 0–100</div><h3>Aus den Kennzahlen</h3>
-<p class="small">Aktien: Bewertung 25 %, Profitabilität 20 %, Wachstum 20 %, Bilanz 15 %, Kurstrend 10 %, Analysten 10 %.<br>
-ETFs: Rendite 35 %, Risiko 30 %, Kurstrend 20 %, Fondsgröße 15 %.</p>
+<p class="small">Aktien: Wachstum 30 %, Bewertung 25 %, Kurstrend 20 %, Profitabilität 15 %, Bilanz 5 %, Analysten 5 %.<br>
+Klassische ETFs (z. B. MSCI World, S&P 500): Rendite 35 %, Risiko 30 %, Kurstrend 20 %, Fondsgröße 15 %.<br>
+Themen-ETFs (z. B. Schwellenländer, Branchen, Nasdaq): Kurstrend 55 %, Rendite 20 %, Risiko 17 %, Fondsgröße 8 %.</p>
 <p class="small">{pill("Kaufkandidat", "good")} ab {A.SCHWELLE_KAUF} &nbsp; {pill("Beobachten", "warn")} ab {A.SCHWELLE_BEOBACHTEN} &nbsp; {pill("Finger weg", "bad")} darunter</p></div>""",
                unsafe_allow_html=True)
     b.markdown(f"""<div class="card"><div class="eyebrow">Timing</div><h3>Markt-Ampel</h3>

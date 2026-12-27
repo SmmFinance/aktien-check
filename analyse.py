@@ -196,23 +196,23 @@ def kennzahlen_aktie(info, p):
             ("EV/EBITDA", info.get("enterpriseToEbitda"), "zahl", skala(info.get("enterpriseToEbitda"), 25, 8) if (info.get("enterpriseToEbitda") or 0) > 0 else None),
             ("Free-Cashflow-Rendite", fcf_rendite, "pct", skala(fcf_rendite, 0, 0.07)),
         ]),
-        "Profitabilität": (0.20, [
+        "Profitabilität": (0.15, [
             ("Eigenkapitalrendite", info.get("returnOnEquity"), "pct", skala(info.get("returnOnEquity"), 0, 0.25)),
             ("Operative Marge", info.get("operatingMargins"), "pct", skala(info.get("operatingMargins"), 0, 0.25)),
             ("Nettomarge", info.get("profitMargins"), "pct", skala(info.get("profitMargins"), 0, 0.20)),
         ]),
-        "Wachstum": (0.20, [
+        "Wachstum": (0.30, [
             ("Umsatzwachstum (J/J)", info.get("revenueGrowth"), "pct", skala(info.get("revenueGrowth"), -0.05, 0.20)),
             ("Gewinnwachstum (J/J)", info.get("earningsGrowth"), "pct", skala(info.get("earningsGrowth"), -0.10, 0.25)),
         ]),
-        "Bilanz": (0.15, [
+        "Bilanz": (0.05, [
             ("Verschuldung (Schulden/EK)", de, "zahl", skala(de, 2.0, 0.3)),
             ("Liquidität (Current Ratio)", info.get("currentRatio"), "zahl", skala(info.get("currentRatio"), 0.8, 2.0)),
         ]),
-        "Kurstrend": (0.10, [
+        "Kurstrend": (0.20, [
             ("Rendite 12 Monate", p.get("rend_1j"), "pct", skala(p.get("rend_1j"), -0.20, 0.30)),
         ]),
-        "Analysten": (0.10, [
+        "Analysten": (0.05, [
             ("Kursziel-Potenzial", upside, "pct", skala(upside, -0.05, 0.25)),
             ("Konsens (1=Kauf, 5=Verkauf)", info.get("recommendationMean"), "zahl", skala(info.get("recommendationMean"), 3.5, 1.5)),
         ]),
@@ -220,8 +220,46 @@ def kennzahlen_aktie(info, p):
     return gruppen
 
 
-def kennzahlen_etf(info, p):
+# Klassische ETFs: breit gestreut über die Welt oder einen großen Leitindex. Alles andere (Schwellenländer, Branchen,
+# Themen, einzelne Länder, Nebenwerte) gilt als Themen-ETF und wird stärker nach dem Kurstrend beurteilt.
+ETF_KLASSISCH = ("MSCI WORLD", "MSCI ACWI", "ALL-WORLD", "ALL WORLD", "ALL COUNTRY", "FTSE DEVELOPED", "MSCI DEVELOPED", "GLOBAL ALL CAP",
+                 "S&P 500", "S&P500", "CORE DAX", "DAX UCITS", "DAX (DE)", "EURO STOXX 50", "EUROSTOXX 50", "STOXX EUROPE 600", "STOXX 600",
+                 "MSCI EUROPE", "FTSE 100", "MSCI USA", "TOTAL WORLD", "WORLD UCITS")
+ETF_THEMA = ("EMERGING", "SCHWELLEN", "SMALL", "MID CAP", "SEMICONDUCTOR", "TECHNOLOGY", "ROBOTIC", "CLEAN", "WATER", "HEALTH", "DEFENCE",
+             "DEFENSE", "AI ", "ARTIFICIAL", "CYBER", "CHINA", "INDIA", "JAPAN", "KOREA", "BRAZIL", "NASDAQ", "MDAX", "DIVIDEND", "GOLD MINER",
+             "BIOTECH", "ENERGY", "BANKS", "FINANCIAL", "INFORMATION TECH", "SECTOR", "MOMENTUM", "QUALITY", "VALUE")
+
+
+def etf_art(info, ticker=""):
+    """'klassisch' oder 'thema' anhand von Name und Kategorie."""
+    text = " ".join(str(info.get(k) or "") for k in ("longName", "shortName", "category")).upper() + " "
+    if any(w in text for w in ETF_THEMA):
+        return "thema"
+    if any(w in text for w in ETF_KLASSISCH) or "LARGE BLEND" in text or "LARGE-CAP BLEND" in text:
+        return "klassisch"
+    return "thema"
+
+
+def kennzahlen_etf(info, p, art="klassisch"):
     groesse = info.get("totalAssets")
+    if art == "thema":   # Themen-ETF: Kurstrend 55 %, die übrigen 45 % im bisherigen Verhältnis
+        return {
+            "Kurstrend": (0.55, [
+                ("Abstand zum 1-Jahres-Hoch", p.get("vom_hoch"), "pct", skala(p.get("vom_hoch"), -0.25, 0.0)),
+                ("Abstand zur 200-Tage-Linie", p.get("abstand_200t"), "pct", skala(p.get("abstand_200t"), -0.10, 0.10)),
+            ]),
+            "Rendite": (0.20, [
+                ("Rendite 12 Monate", p.get("rend_1j"), "pct", skala(p.get("rend_1j"), -0.10, 0.20)),
+                ("Rendite p.a. 3 Jahre", p.get("rend_3j_pa"), "pct", skala(p.get("rend_3j_pa"), 0.0, 0.12)),
+            ]),
+            "Risiko": (0.17, [
+                ("Schwankung (Vola p.a.)", p.get("vola"), "pct", skala(p.get("vola"), 0.35, 0.12)),
+                ("Max. Verlust 3 Jahre", p.get("max_dd_3j"), "pct", skala(p.get("max_dd_3j"), -0.45, -0.10)),
+            ]),
+            "Fondsgröße": (0.08, [
+                ("Fondsvolumen", groesse, "eur", skala(math.log10(groesse) if groesse else None, 7.7, 9.0)),
+            ]),
+        }
     gruppen = {
         "Rendite": (0.35, [
             ("Rendite 12 Monate", p.get("rend_1j"), "pct", skala(p.get("rend_1j"), -0.10, 0.20)),
@@ -239,6 +277,157 @@ def kennzahlen_etf(info, p):
         ]),
     }
     return gruppen
+
+
+def _gross(x, waehrung=""):
+    """Große Beträge lesbar: 219 Mrd. EUR."""
+    if x is None or (isinstance(x, float) and math.isnan(x)):
+        return "–"
+    w = f" {waehrung}" if waehrung else ""
+    a = abs(x)
+    if a >= 1e12:
+        return fmt(x / 1e12, nk=2) + " Bio." + w
+    if a >= 1e9:
+        return fmt(x / 1e9, nk=1) + " Mrd." + w
+    if a >= 1e6:
+        return fmt(x / 1e6, nk=0) + " Mio." + w
+    return fmt(x, nk=0) + w
+
+
+EMPFEHLUNG = {"strong_buy": "Stark kaufen", "buy": "Kaufen", "hold": "Halten", "underperform": "Untergewichten", "sell": "Verkaufen",
+              "strong_sell": "Stark verkaufen", "none": "–"}
+
+
+def steckbrief(info, p, ist_etf):
+    """Die wichtigsten Rohwerte auf einen Blick, nach Bereichen. Liefert [(Bereich, [(Kennzahl, Wert, Erklärung)])]."""
+    w = info.get("currency", "")
+    fw = info.get("financialCurrency") or w
+    p = p or {}
+
+    def datum_(ts):
+        try:
+            return dt.datetime.fromtimestamp(int(ts), dt.timezone.utc).strftime("%d.%m.%Y") if ts else "–"
+        except Exception:
+            return "–"
+
+    def pct_roh(x, nk=1):   # Yahoo liefert manche Werte schon in Prozent
+        return "–" if x is None else fmt(x / 100, "pct", nk)
+
+    if ist_etf:
+        return [
+            ("Fonds", [("Laufende Kosten (TER)", pct_roh(info.get("netExpenseRatio") or info.get("annualReportExpenseRatio"), 2), "pro Jahr, steckt im Kurs"),
+                       ("Fondsvolumen", _gross(info.get("totalAssets"), w), "größer heißt meist günstiger und sicherer"),
+                       ("Anbieter", info.get("fundFamily") or "–", ""),
+                       ("Aufgelegt", datum_(info.get("fundInceptionDate")), ""),
+                       ("Ausschüttung (Rendite)", pct_roh(info.get("dividendYield") if info.get("dividendYield") is not None else
+                                                          (info.get("yield") * 100 if info.get("yield") is not None else None), 2),
+                        "0 % heißt meist thesaurierend")]),
+            ("Wertentwicklung", [("Rendite 12 Monate", fmt(p.get("rend_1j"), "pct"), ""),
+                                 ("Rendite p.a. 3 Jahre", fmt(p.get("rend_3j_pa"), "pct"), ""),
+                                 ("Abstand zum 1-Jahres-Hoch", fmt(p.get("vom_hoch"), "pct"), ""),
+                                 ("Abstand zur 200-Tage-Linie", fmt(p.get("abstand_200t"), "pct"), f'Linie bei {fmt(p.get("linie_200"), nk=2)} {w}')]),
+            ("Risiko", [("Schwankung p.a.", fmt(p.get("vola"), "pct"), "wie stark der Kurs normal hin und her geht"),
+                        ("Größter Verlust (3 J.)", fmt(p.get("max_dd_3j"), "pct"), "vom Hoch bis zum Tief")]),
+        ]
+
+    eps_t, eps_f = info.get("trailingEps"), info.get("forwardEps")
+    eps_wachstum = eps_f / eps_t - 1 if eps_t and eps_f and eps_t > 0 else None
+    schulden, cash = info.get("totalDebt"), info.get("totalCash")
+    netto = schulden - cash if schulden is not None and cash is not None else None
+    de = info.get("debtToEquity")
+    kurs = info.get("currentPrice") or p.get("kurs")
+    ziel = info.get("targetMeanPrice")
+    return [
+        ("Bewertung", [("KGV (aktuell)", fmt(info.get("trailingPE")), "Kurs geteilt durch Gewinn der letzten 12 Monate"),
+                       ("KGV (erwartet)", fmt(info.get("forwardPE")), "mit dem erwarteten Gewinn, unter 15 gilt als günstig"),
+                       ("KUV", fmt(info.get("priceToSalesTrailing12Months")), "Kurs geteilt durch Umsatz"),
+                       ("KBV", fmt(info.get("priceToBook")), "Kurs geteilt durch Buchwert"),
+                       ("PEG-Ratio", fmt(info.get("trailingPegRatio"), nk=2), "KGV im Verhältnis zum Wachstum, unter 1 gilt als günstig"),
+                       ("Börsenwert", _gross(info.get("marketCap"), w), "")]),
+        ("Wachstum", [("Umsatzwachstum (J/J)", fmt(info.get("revenueGrowth"), "pct"), "letztes Quartal gegen Vorjahr"),
+                      ("Gewinnwachstum (J/J)", fmt(info.get("earningsGrowth"), "pct"), "letztes Quartal gegen Vorjahr"),
+                      ("Gewinn je Aktie", f'{fmt(eps_t, nk=2)} → {fmt(eps_f, nk=2)} {fw}'.strip(), "letzte 12 Monate → erwartet"),
+                      ("Erwartetes Gewinnplus", fmt(eps_wachstum, "pct"), "laut Analystenschätzung"),
+                      ("Umsatz (12 Monate)", _gross(info.get("totalRevenue"), fw), "")]),
+        ("Margen", [("Bruttomarge", fmt(info.get("grossMargins"), "pct"), "vom Umsatz nach Herstellkosten"),
+                    ("Operative Marge", fmt(info.get("operatingMargins"), "pct"), "vom Umsatz nach allen Betriebskosten"),
+                    ("Nettomarge", fmt(info.get("profitMargins"), "pct"), "vom Umsatz bleibt als Gewinn"),
+                    ("Eigenkapitalrendite", fmt(info.get("returnOnEquity"), "pct"), "Gewinn im Verhältnis zum Eigenkapital")]),
+        ("Verschuldung", [("Schulden / Eigenkapital", fmt(de / 100 if de is not None else None, nk=2), "unter 1 gilt als solide"),
+                          ("Schulden", _gross(schulden, fw), ""), ("Bargeld", _gross(cash, fw), ""),
+                          ("Nettoverschuldung", _gross(netto, fw), "Schulden minus Bargeld, negativ heißt mehr Geld als Schulden"),
+                          ("Liquidität (Current Ratio)", fmt(info.get("currentRatio"), nk=2), "über 1,5 gilt als bequem")]),
+        ("Dividende", [("Dividendenrendite", pct_roh(info.get("dividendYield"), 2), "Dividende geteilt durch Kurs"),
+                       ("Dividende je Aktie", f'{fmt(info.get("dividendRate"), nk=2)} {w}' if info.get("dividendRate") else "–", "pro Jahr"),
+                       ("Ausschüttungsquote", fmt(info.get("payoutRatio"), "pct", 0), "Anteil des Gewinns, der ausgezahlt wird"),
+                       ("Letzter Ex-Tag", datum_(info.get("exDividendDate")), "")]),
+        ("Analysten", [("Empfehlung", EMPFEHLUNG.get(info.get("recommendationKey") or "none", info.get("recommendationKey") or "–")
+                        + (f' ({fmt(info.get("recommendationMean"), nk=1)})' if info.get("recommendationMean") else ""), "Skala 1 = Kaufen bis 5 = Verkaufen"),
+                       ("Anzahl Analysten", fmt(info.get("numberOfAnalystOpinions"), nk=0), ""),
+                       ("Kursziel Mittel", f'{fmt(ziel, nk=2)} {w}' if ziel else "–",
+                        f'{fmt(ziel / kurs - 1, "pct")} zum aktuellen Kurs' if ziel and kurs else ""),
+                       ("Kursziel Spanne", f'{fmt(info.get("targetLowPrice"), nk=2)} bis {fmt(info.get("targetHighPrice"), nk=2)} {w}'
+                        if info.get("targetLowPrice") else "–", "niedrigstes bis höchstes Ziel")]),
+        ("Kurs und Risiko", [("52-Wochen-Spanne", f'{fmt(info.get("fiftyTwoWeekLow"), nk=2)} bis {fmt(info.get("fiftyTwoWeekHigh"), nk=2)} {w}'
+                              if info.get("fiftyTwoWeekLow") else "–", ""),
+                             ("Abstand zur 200-Tage-Linie", fmt(p.get("abstand_200t"), "pct"), f'Linie bei {fmt(p.get("linie_200"), nk=2)} {w}'),
+                             ("Schwankung p.a.", fmt(p.get("vola"), "pct"), ""),
+                             ("Beta", fmt(info.get("beta"), nk=2), "1 = schwankt wie der Markt, darüber stärker")]),
+    ]
+
+
+def urteil_bestimmen(gesamt, abdeckung, sig):
+    """Urteil und Erklärung aus Note, Datenabdeckung und 200-Tage-Signal."""
+    if abdeckung < 0.5:
+        return ("ZU WENIG DATEN", "Yahoo hat nur einen Teil der Kennzahlen geliefert. Bitte später nochmal laufen lassen, "
+                                  "die Note wäre sonst nicht aussagekräftig.")
+    if gesamt >= SCHWELLE_KAUF:
+        if sig and not sig["ueber"]:
+            return ("WARTEN AUF TREND", "Die Zahlen sind stark, aber der Kurs liegt unter der 200-Tage-Linie. "
+                                        "Nach der Regel wird erst gekauft, wenn er wieder darüber schließt.")
+        return "KAUFKANDIDAT", "Die Zahlen sind überwiegend stark."
+    if gesamt >= SCHWELLE_BEOBACHTEN:
+        return "BEOBACHTEN", "Gemischte Zahlen. Auf die Watchlist setzen und auf bessere Zahlen oder einen günstigeren Kurs warten."
+    return "FINGER WEG", "Zu viele Schwächen bei den Zahlen."
+
+
+def note_mit_gewichten(teil, gewichte):
+    """Note aus den Gruppen-Punkten mit eigenen Gewichten (werden auf 100 % umgerechnet).
+    Gruppen ohne Daten zählen nicht mit, wie bei der Standard-Note."""
+    summe, gew = 0.0, 0.0
+    for g, s_ in teil.items():
+        w = float(gewichte.get(g, 0) or 0)
+        if s_ is not None and w > 0:
+            summe += w * s_
+            gew += w
+    return summe / gew if gew else None
+
+
+GEWICHTE_DATEI = os.path.join(REPORT_DIR, "gewichte.json")
+
+
+def gewichte_laden():
+    import json
+    try:
+        with open(GEWICHTE_DATEI, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def gewichte_speichern(ticker, gewichte):
+    """Eigene Gewichte für einen Wert speichern (None = zurück auf Standard)."""
+    import json
+    alle = gewichte_laden()
+    if gewichte is None:
+        alle.pop(ticker, None)
+    else:
+        alle[ticker] = {g: float(w) for g, w in gewichte.items()}
+    os.makedirs(REPORT_DIR, exist_ok=True)
+    tmp = GEWICHTE_DATEI + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(alle, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, GEWICHTE_DATEI)
 
 
 def gruppen_score(gruppen):
@@ -349,7 +538,8 @@ def berechne(eingabe, news=None):
     name = info.get("longName") or info.get("shortName") or ticker
     waehrung = info.get("currency", "")
 
-    gruppen = kennzahlen_etf(info, p) if ist_etf else kennzahlen_aktie(info, p)
+    etf_typ = etf_art(info, ticker) if ist_etf else None
+    gruppen = kennzahlen_etf(info, p, etf_typ) if ist_etf else kennzahlen_aktie(info, p)
     k_score, k_teil, abdeckung = gruppen_score(gruppen)
 
     heimat = "^GDAXI" if ticker.endswith((".DE", ".F")) else "^STOXX50E" if ticker.endswith((".PA", ".AS", ".MI", ".MC")) else "^GSPC"
@@ -365,19 +555,6 @@ def berechne(eingabe, news=None):
 
     if k_score is None:
         k_score = 50
-    gesamt = k_score
-    if abdeckung < 0.5:
-        urteil = "ZU WENIG DATEN"
-        erkl = "Yahoo hat nur einen Teil der Kennzahlen geliefert. Bitte später nochmal laufen lassen, die Note wäre sonst nicht aussagekräftig."
-    elif gesamt >= SCHWELLE_KAUF:
-        urteil = "KAUFKANDIDAT"
-        erkl = "Die Zahlen sind überwiegend stark."
-    elif gesamt >= SCHWELLE_BEOBACHTEN:
-        urteil = "BEOBACHTEN"
-        erkl = "Gemischte Zahlen. Auf die Watchlist setzen und auf bessere Zahlen oder einen günstigeren Kurs warten."
-    else:
-        urteil = "FINGER WEG"
-        erkl = "Zu viele Schwächen bei den Zahlen."
     if m_score >= AMPEL_GRUEN:
         ampel, timing = "GRÜN", "Das Marktumfeld unterstützt einen Einstieg."
     elif m_score >= AMPEL_GELB:
@@ -385,12 +562,12 @@ def berechne(eingabe, news=None):
     else:
         ampel, timing = "ROT", "Ungünstiges Umfeld. Mit dem Kauf eher warten, bis sich die Lage beruhigt."
     sig = signal_200(p)
-    if sig and not sig["ueber"] and urteil == "KAUFKANDIDAT":
-        urteil = "WARTEN AUF TREND"
-        erkl = "Die Zahlen sind stark, aber der Kurs liegt unter der 200-Tage-Linie. Nach der Regel wird erst gekauft, wenn er wieder darüber schließt."
-    return dict(signal200=sig, ticker=ticker, info=info, kurse=c, p=p, ist_etf=ist_etf, name=name, waehrung=waehrung,
+    gesamt = k_score
+    urteil, erkl = urteil_bestimmen(k_score, abdeckung, sig)
+    return dict(signal200=sig, ticker=ticker, info=info, kurse=c, p=p, ist_etf=ist_etf, etf_typ=etf_typ, name=name, waehrung=waehrung,
                 gruppen=gruppen, k_score=k_score, k_teil=k_teil, abdeckung=abdeckung, heimat=heimat,
                 m_zeilen=m_zeilen, eurusd=eurusd, abzug=abzug, risiko_hinweise=risiko_hinweise,
+                steckbrief=steckbrief(info, p, ist_etf),
                 m_score=m_score, news=news, gesamt=gesamt, urteil=urteil, erkl=erkl, ampel=ampel, timing=timing)
 
 
@@ -607,33 +784,55 @@ def screener(gruppen=None, pause=0.3, fortschritt=None):
 # ---------------------------------------------------------------- Labor: Strategien vergleichen
 # Jede Strategie als Wertentwicklung pro Handelstag (Start = 100). Vereinfacht: keine Kosten, keine Steuern,
 # kein Zins auf Bargeld. Gold in Euro (Goldpreis / EUR-USD). Daten ab 2004 (EUR-USD bei Yahoo erst ab Ende 2003).
+# Jede Regel lässt sich mit jedem Index rechnen (z. B. ETF-Hamster mit Nasdaq 100 statt MDAX).
 LABOR_START = "2004-01-01"
-LABOR_TICKER = {"DAX": "^GDAXI", "MDAX": "^MDAXI", "SP500": "^GSPC", "NDX": "^NDX", "GOLD_USD": "GC=F", "EURUSD": "EURUSD=X"}
+LABOR_INDIZES = {"DAX": "^GDAXI", "MDAX": "^MDAXI", "SDAX": "^SDAXI", "TecDAX": "^TECDAX", "Euro Stoxx 50": "^STOXX50E",
+                 "S&P 500": "^GSPC", "Nasdaq 100": "^NDX", "Dow Jones": "^DJI", "Russell 2000": "^RUT", "Nikkei 225": "^N225",
+                 "FTSE 100": "^FTSE", "SMI": "^SSMI", "CAC 40": "^FCHI"}
+LABOR_MIT_DIVIDENDEN = ("DAX", "MDAX", "SDAX", "TecDAX")   # deutsche Performance-Indizes, alle anderen sind Kursindizes
+LABOR_WAEHRUNG = {"S&P 500": "Dollar", "Nasdaq 100": "Dollar", "Dow Jones": "Dollar", "Russell 2000": "Dollar", "Nikkei 225": "Yen",
+                  "FTSE 100": "Pfund", "SMI": "Franken"}
 
-# Name -> (Kurzbeschreibung, Gruppe)
-LABOR_STRATEGIEN = {
-    "ETF-Hamster 2.0": ("Jan–Jul MDAX, Aug–Sep Gold, Okt–Dez DAX. Gewechselt wird zum Monatsanfang.", "Saisonal"),
-    "Rotation MDAX/Gold/DAX": ("Jan–Jun MDAX, Jul–Aug Gold, Sep–Dez DAX. Variante des Hamsters mit früherem Wechsel.", "Saisonal"),
-    "Sell in May (DAX)": ("Nov–Apr im DAX, Mai–Okt in bar. Die bekannte Börsenregel.", "Saisonal"),
-    "200-Tage-Linie (DAX)": ("Im DAX, solange er am Vortag über seiner 200-Tage-Linie schloss, sonst in bar.", "Trend"),
-    "200-Tage-Linie (S&P 500)": ("Im S&P 500, solange er am Vortag über seiner 200-Tage-Linie schloss, sonst in bar.", "Trend"),
-    "Mad Monday (S&P 500)": ("Nur von Montag- bis Donnerstagabend im S&P 500, sonst in bar.", "Wochentag"),
-    "Hexensabbat (DAX)": ("Nur in der Woche vor dem großen Verfall (Mär, Jun, Sep, Dez) von Mo- bis Do-Abend im DAX.", "Kalender"),
-    "DAX kaufen & halten": ("Einmal kaufen und liegen lassen.", "Vergleich"),
-    "MDAX kaufen & halten": ("Einmal kaufen und liegen lassen.", "Vergleich"),
-    "S&P 500 kaufen & halten": ("Einmal kaufen und liegen lassen (Kursindex in Dollar).", "Vergleich"),
-    "Nasdaq 100 kaufen & halten": ("Einmal kaufen und liegen lassen (Kursindex in Dollar).", "Vergleich"),
-    "Gold kaufen & halten": ("Gold in Euro, einmal kaufen und liegen lassen.", "Vergleich"),
+# Regel -> (Gruppe, [(Feld, Standard-Index)], Text mit {0}/{1} für die gewählten Indizes)
+LABOR_REGELN = {
+    "ETF-Hamster 2.0": ("Saisonal", [("Jan–Jul", "MDAX"), ("Okt–Dez", "DAX")],
+                        "Jan–Jul {0}, Aug–Sep Gold, Okt–Dez {1}. Gewechselt wird zum Monatsanfang."),
+    "Rotation mit Gold": ("Saisonal", [("Jan–Jun", "MDAX"), ("Sep–Dez", "DAX")],
+                          "Jan–Jun {0}, Jul–Aug Gold, Sep–Dez {1}. Variante des Hamsters mit früherem Wechsel."),
+    "Sell in May": ("Saisonal", [("Index", "DAX")], "Nov–Apr im {0}, Mai–Okt in bar. Die bekannte Börsenregel."),
+    "200-Tage-Linie": ("Trend", [("Index", "DAX")], "Im {0}, solange er am Vortag über seiner 200-Tage-Linie schloss, sonst in bar."),
+    "Mad Monday": ("Wochentag", [("Index", "S&P 500")], "Nur von Montag- bis Donnerstagabend im {0}, sonst in bar."),
+    "Hexensabbat": ("Kalender", [("Index", "DAX")], "Nur in der Woche vor dem großen Verfall (Mär, Jun, Sep, Dez) von Mo- bis Do-Abend im {0}."),
+    "Kaufen & halten": ("Vergleich", [("Index", "DAX")], "Einmal kaufen und liegen lassen: {0}."),
 }
+# Die Tabelle „Alle Strategien“ zeigt diese Varianten
+LABOR_STANDARD = [("ETF-Hamster 2.0", ("MDAX", "DAX")), ("Rotation mit Gold", ("MDAX", "DAX")), ("Sell in May", ("DAX",)),
+                  ("200-Tage-Linie", ("DAX",)), ("200-Tage-Linie", ("S&P 500",)), ("Mad Monday", ("S&P 500",)), ("Hexensabbat", ("DAX",)),
+                  ("Kaufen & halten", ("DAX",)), ("Kaufen & halten", ("MDAX",)), ("Kaufen & halten", ("S&P 500",)),
+                  ("Kaufen & halten", ("Nasdaq 100",)), ("Kaufen & halten", ("Dow Jones",)), ("Kaufen & halten", ("Gold",))]
+
+
+def labor_name(regel, idx):
+    if regel == "Kaufen & halten":
+        return f"{idx[0]} kaufen & halten"
+    return f"{regel} ({'/'.join(idx)})"
+
+
+def labor_text(regel, idx):
+    return LABOR_REGELN[regel][2].format(*[i + (" (in Euro)" if i == "Gold" else "") for i in idx])
 
 
 def labor_kurse(start=LABOR_START):
-    d = yf.download(list(LABOR_TICKER.values()), start=start, progress=False, auto_adjust=True)["Close"]
-    d = d.rename(columns={v: k for k, v in LABOR_TICKER.items()})
-    d = d.ffill().dropna()
-    d["GOLD"] = d["GOLD_USD"] / d["EURUSD"]
+    """Schlusskurse aller Labor-Indizes plus Gold in Euro. Ein Index fehlt vor seinem ersten Kurs (NaN)."""
+    tick = dict(LABOR_INDIZES, GOLD_USD="GC=F", EURUSD="EURUSD=X")
+    d = yf.download(list(tick.values()), start=start, progress=False, auto_adjust=True)["Close"]
+    d = d.rename(columns={v: k for k, v in tick.items()})
     d.index = pd.to_datetime(d.index).tz_localize(None)
-    return d[["DAX", "MDAX", "SP500", "NDX", "GOLD"]]
+    d = d[d.index.weekday < 5]
+    d = d[d.index >= max(d["DAX"].first_valid_index(), d["EURUSD"].first_valid_index())]
+    d = d.ffill()
+    d["Gold"] = d["GOLD_USD"] / d["EURUSD"]
+    return d[[c for c in LABOR_INDIZES if c in d.columns] + ["Gold"]]
 
 
 def _labor_dritter_freitag(j, m):
@@ -641,43 +840,48 @@ def _labor_dritter_freitag(j, m):
     return d + pd.Timedelta(days=(4 - d.weekday()) % 7 + 14)
 
 
-def labor_renditen(k):
-    """Tägliche Renditen aller Strategien als DataFrame."""
-    r = k.pct_change().fillna(0.0)
+def labor_rendite(k, regel, idx):
+    """Tägliche Renditen einer Regel mit den gewählten Indizes, ab dem ersten Tag, an dem alle Kurse da sind."""
+    idx = tuple(idx)
+    spalten = list(dict.fromkeys(idx + (("Gold",) if regel in ("ETF-Hamster 2.0", "Rotation mit Gold") else ())))
+    sub = k[spalten]
+    ab = max(sub[c].first_valid_index() for c in spalten)
+    sub = sub[sub.index >= ab]
+    r = sub.pct_change().fillna(0.0)
     monat = r.index.month
-    out = {}
+    a = idx[0]
+    if regel in ("ETF-Hamster 2.0", "Rotation mit Gold"):
+        g1, g2 = (7, 9) if regel == "ETF-Hamster 2.0" else (6, 8)
+        wahl = np.where(monat <= g1, idx[0], np.where(monat <= g2, "Gold", idx[1]))
+        spalte = {c: i for i, c in enumerate(r.columns)}
+        out = r.values[np.arange(len(r)), [spalte[w] for w in wahl]]
+        return pd.Series(out, index=r.index)
+    if regel == "Sell in May":
+        return r[a].where((monat >= 11) | (monat <= 4), 0.0)
+    if regel == "200-Tage-Linie":
+        drin = (sub[a] > sub[a].rolling(200).mean()).shift(1).fillna(False).astype(bool)
+        return r[a].where(drin, 0.0)
+    if regel == "Mad Monday":      # Renditen von Di, Mi, Do (= Montagabend bis Donnerstagabend)
+        return r[a].where(r.index.weekday.isin([1, 2, 3]), 0.0)
+    if regel == "Hexensabbat":     # Di, Mi, Do der Woche des dritten Freitags im Quartalsendmonat
+        tage = pd.Series(False, index=r.index)
+        for j in range(r.index[0].year, r.index[-1].year + 1):
+            for m in (3, 6, 9, 12):
+                fr = _labor_dritter_freitag(j, m)
+                tage[(r.index > fr - pd.Timedelta(days=4)) & (r.index <= fr - pd.Timedelta(days=1))] = True
+        return r[a].where(tage, 0.0)
+    return r[a]
 
-    wahl = np.where(monat <= 7, "MDAX", np.where(monat <= 9, "GOLD", "DAX"))
-    out["ETF-Hamster 2.0"] = pd.Series([r.iloc[i][w] for i, w in enumerate(wahl)], index=r.index)
-    wahl = np.where(monat <= 6, "MDAX", np.where(monat <= 8, "GOLD", "DAX"))
-    out["Rotation MDAX/Gold/DAX"] = pd.Series([r.iloc[i][w] for i, w in enumerate(wahl)], index=r.index)
-    out["Sell in May (DAX)"] = r["DAX"].where((monat >= 11) | (monat <= 4), 0.0)
 
-    for name, col in [("200-Tage-Linie (DAX)", "DAX"), ("200-Tage-Linie (S&P 500)", "SP500")]:
-        drin = (k[col] > k[col].rolling(200).mean()).shift(1).fillna(False).astype(bool)
-        out[name] = r[col].where(drin, 0.0)
-
-    # Mad Monday: Renditen von Di, Mi, Do (= Montagabend bis Donnerstagabend)
-    out["Mad Monday (S&P 500)"] = r["SP500"].where(r.index.weekday.isin([1, 2, 3]), 0.0)
-
-    # Hexensabbat: Di, Mi, Do der Woche des dritten Freitags im Quartalsendmonat
-    tage = pd.Series(False, index=r.index)
-    for j in range(r.index[0].year, r.index[-1].year + 1):
-        for m in (3, 6, 9, 12):
-            fr = _labor_dritter_freitag(j, m)
-            tage[(r.index > fr - pd.Timedelta(days=4)) & (r.index <= fr - pd.Timedelta(days=1))] = True
-    out["Hexensabbat (DAX)"] = r["DAX"].where(tage, 0.0)
-
-    for name, col in [("DAX kaufen & halten", "DAX"), ("MDAX kaufen & halten", "MDAX"), ("S&P 500 kaufen & halten", "SP500"),
-                      ("Nasdaq 100 kaufen & halten", "NDX"), ("Gold kaufen & halten", "GOLD")]:
-        out[name] = r[col]
-    return pd.DataFrame(out)[list(LABOR_STRATEGIEN)]
+def labor_kurve(k, regel, idx):
+    """Wertentwicklung (Start = 100) auf dem Datumsraster von k, NaN vor dem Start."""
+    return ((1 + labor_rendite(k, regel, idx)).cumprod() * 100).reindex(k.index)
 
 
 def labor_kurven(start=LABOR_START):
-    """Wertentwicklung aller Strategien (Start = 100), täglich."""
-    r = labor_renditen(labor_kurse(start))
-    return (1 + r).cumprod() * 100
+    """Wertentwicklung der Standard-Varianten (Start = 100), täglich."""
+    k = labor_kurse(start)
+    return pd.DataFrame({labor_name(r, i): labor_kurve(k, r, i) for r, i in LABOR_STANDARD})
 
 
 def labor_kennzahlen(kurve):
@@ -694,12 +898,22 @@ def labor_kennzahlen(kurve):
 
 
 def labor_web(k):
-    """Wöchentliche Werte als kompaktes JSON für die iPad-Seite."""
-    w = k.resample("W-FRI").last().dropna()
+    """Wöchentliche Werte der Standard-Varianten als kompaktes JSON (Ersatz, falls die Tageskurse fehlen)."""
+    w = k.resample("W-FRI").last().dropna(how="all")
     w.index = [min(d, k.index[-1]) for d in w.index]  # letzte Woche: echtes Datum statt kommendem Freitag
+    namen = {labor_name(r, i): (r, i) for r, i in LABOR_STANDARD}
     return dict(dates=[d.strftime("%Y-%m-%d") for d in w.index],
-                werte={n: [round(float(v), 2) for v in w[n]] for n in w.columns},
-                info={n: dict(text=t, gruppe=g) for n, (t, g) in LABOR_STRATEGIEN.items()},
+                werte={n: [None if pd.isna(v) else round(float(v), 2) for v in w[n]] for n in w.columns},
+                info={n: dict(text=labor_text(*namen[n]), gruppe=LABOR_REGELN[namen[n][0]][0]) for n in w.columns if n in namen},
+                stand=dt.date.today().strftime("%d.%m.%Y"))
+
+
+def labor_tageskurse_web(k):
+    """Tägliche Indexkurse für das iPad, das die Regeln selbst rechnet (6 gültige Stellen reichen)."""
+    return dict(dates=[d.strftime("%Y-%m-%d") for d in k.index],
+                kurse={c: [None if pd.isna(v) else float(f"{v:.6g}") for v in k[c]] for c in k.columns},
+                regeln={n: dict(gruppe=g, felder=[list(f) for f in fe], text=t) for n, (g, fe, t) in LABOR_REGELN.items()},
+                standard=[[r, list(i)] for r, i in LABOR_STANDARD], mit_div=list(LABOR_MIT_DIVIDENDEN), waehrung=LABOR_WAEHRUNG,
                 stand=dt.date.today().strftime("%d.%m.%Y"))
 
 
@@ -1338,7 +1552,7 @@ def depot_berechnen(d):
               stand=idx[-1])
     verlauf = pd.DataFrame(dict(wert=wert, bar=barwert, depot=depotwert, einzahlungen=einzahlungen, rendite_kurve=rendite_kurve,
                                 benchmark_kurve=benchmark_kurve, benchmark_wert=benchmark_wert))
-    return dict(verlauf=verlauf, positionen=positionen, buchungen=alle, kennzahlen=kz)
+    return dict(verlauf=verlauf, positionen=positionen, buchungen=alle, kennzahlen=kz, preise=preise)
 
 
 def letzter_kurs_eur(ticker, datum=None):
@@ -1353,6 +1567,273 @@ def letzter_kurs_eur(ticker, datum=None):
     if not len(s):
         return None, None
     return float(s.iloc[-1]), s.index[-1]
+
+
+
+# ---------------------------------------------------------------- Steuersimulation (wie die Steuerübersicht einer deutschen Bank)
+# Basiszins für die Vorabpauschale (BMF, jeweils zum ersten Arbeitstag des Jahres), negative Werte zählen als 0
+BASISZINS = {2018: 0.0087, 2019: 0.0052, 2020: 0.0007, 2021: 0.0, 2022: 0.0, 2023: 0.0255, 2024: 0.0229, 2025: 0.0253, 2026: 0.0320}
+# Quellensteuer auf Dividenden nach Börsenplatz (vereinfacht: Sitzland = Börsenland). Anrechenbar sind höchstens 15 %.
+QUELLENSTEUER = {"": 0.15, ".SW": 0.35, ".PA": 0.25, ".AS": 0.15, ".MI": 0.26, ".MC": 0.19, ".L": 0.0, ".TO": 0.25, ".CO": 0.27,
+                 ".HE": 0.35, ".ST": 0.30, ".OL": 0.25, ".BR": 0.30, ".VI": 0.275, ".LS": 0.25, ".IR": 0.25, ".T": 0.15315, ".HK": 0.0,
+                 ".AX": 0.30, ".DE": 0.0, ".F": 0.0}
+QST_LAENDER = {".SW": "Schweiz", ".PA": "Frankreich", ".MI": "Italien", ".MC": "Spanien", ".TO": "Kanada", ".CO": "Dänemark",
+               ".HE": "Finnland", ".ST": "Schweden", ".OL": "Norwegen", ".BR": "Belgien", ".VI": "Österreich", ".LS": "Portugal",
+               ".IR": "Irland", ".AX": "Australien", ".T": "Japan"}
+_STEUERART = {}
+
+
+def steuer_art(ticker, name=""):
+    """Steuerliche Einordnung: kat = aktie | fonds | privat | sonst, tf = Teilfreistellung, thes = thesaurierend, qst = Quellensteuer."""
+    if ticker in _STEUERART:
+        return _STEUERART[ticker]
+    t = ticker.upper()
+    info = {}
+    if not (t.endswith("-EUR") or t.endswith("-USD")):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            try:
+                info = yf.Ticker(ticker).info or {}
+            except Exception:
+                info = {}
+    n = " ".join(str(x or "") for x in (name, info.get("longName"), info.get("shortName"))).upper()
+    qt = info.get("quoteType", "")
+    if t.endswith("-EUR") or t.endswith("-USD") or qt == "CRYPTOCURRENCY":
+        a = dict(kat="privat", tf=0.0, thes=False, qst=0.0, text="Krypto: privates Veräußerungsgeschäft, nach 1 Jahr steuerfrei")
+    elif t.split(".")[0] in ("4GLD", "EWG2") or "XETRA-GOLD" in n or "EUWAX GOLD" in n:
+        a = dict(kat="privat", tf=0.0, thes=False, qst=0.0, text="Gold mit Lieferanspruch: nach 1 Jahr steuerfrei")
+    elif qt in ("ETF", "MUTUALFUND") or " ETF" in n or "UCITS" in n:
+        rente = any(w in n for w in ("BOND", "TREASURY", "GOVT", "AGGREGATE", "MONEY MARKET", "GELDMARKT", "OVERNIGHT", "ANLEIHE", "RENTEN"))
+        thes = any(w in n for w in ("ACC", " 1C", "(C)", "ACCUMULAT", "THESAUR", "CAPITALISATION"))
+        a = dict(kat="fonds", tf=0.0 if rente else 0.30, thes=thes, qst=0.0,
+                 text=("Rentenfonds" if rente else "Aktienfonds, 30 % steuerfrei (Teilfreistellung)") + (", thesaurierend" if thes else ", ausschüttend"))
+    elif "ETC" in n or "ETN" in n:
+        a = dict(kat="sonst", tf=0.0, thes=False, qst=0.0, text="ETC: normale Kapitalerträge")
+    else:
+        endung = "." + t.rsplit(".", 1)[1] if "." in t else ""
+        a = dict(kat="aktie", tf=0.0, thes=False, qst=QUELLENSTEUER.get(endung, 0.15), land=QST_LAENDER.get(endung, "USA" if not endung else ""),
+                 text="Aktie")
+    _STEUERART[ticker] = a
+    return a
+
+
+def _kapest_saetze(kirche):
+    """Abgeltungsteuer, Soli und Kirchensteuer je Euro Bemessungsgrundlage (§ 32d EStG)."""
+    k = float(kirche or 0.0)
+    kap = 1 / (4 + k)
+    return kap, kap * 0.055, kap * k
+
+
+def steuer_simulation(d, R, freistellung=None, kirche=None, extra=None, arten=None):
+    """Spielt die Steuer des Musterdepots Buchung für Buchung durch, so wie eine deutsche Bank sie abführt:
+    FIFO bei Verkäufen, Teilfreistellung bei Aktienfonds, Vorabpauschale bei thesaurierenden Fonds,
+    Aktienverlusttopf und allgemeiner Verlusttopf, Freistellungsauftrag, Quellensteuer-Anrechnung, Erstattung bei späteren Verlusten.
+    extra: zusätzliche (gedachte) Buchungen, z. B. ein Verkauf zum Durchrechnen.
+    Liefert dict(jahre={jahr: {...}}, buchungen=[...], privat=[...], quellensteuer_zurueck=[...], lose={ticker: [...]})."""
+    fsa_basis = float(d.get("freistellung", 1000.0) if freistellung is None else freistellung)
+    kirche = float(d.get("kirche", 0.0) if kirche is None else kirche)
+    kap_s, soli_s, kist_s = _kapest_saetze(kirche)
+    preise = R.get("preise")
+    arten = arten or {}
+
+    def art(tk, name=""):
+        if tk not in arten:
+            arten[tk] = steuer_art(tk, name)
+        return arten[tk]
+
+    ereignisse = [dict(b) for b in R["buchungen"] if b["typ"] in ("kauf", "sparplan", "verkauf", "dividende")] + [dict(b) for b in (extra or [])]
+    # Vorabpauschale: am ersten Handelstag jedes Jahres für das Vorjahr
+    if preise is not None and len(preise):
+        jahre_ = sorted(set(preise.index.year))
+        for j in jahre_[1:] + [jahre_[-1] + 1]:
+            vj = j - 1
+            if BASISZINS.get(vj, 0) <= 0:
+                continue
+            ereignisse.append(dict(id=f"vp{vj}", datum=f"{j}-01-02", typ="vorabpauschale", jahr_fuer=vj, geschaetzt=j > dt.date.today().year
+                                   or (j == dt.date.today().year and dt.date.today() < dt.date(j, 1, 2))))
+    ereignisse.sort(key=lambda b: (b["datum"], {"vorabpauschale": -1}.get(b["typ"], _TYP_RANG.get(b["typ"], 2)),
+                                   int(b["id"]) if str(b.get("id", "")).isdigit() else 0, str(b.get("id", ""))))
+
+    lose = {}            # ticker -> Liste [stueck, kosten_je_stueck, datum, vp_je_stueck]
+    topf_aktie, topf_sonst = 0.0, 0.0     # Verlusttöpfe (positive Zahlen), werden ins nächste Jahr übertragen
+    jahre, buchungen, privat, qst_zurueck = {}, [], [], []
+    ausschuettung_jahr = {}  # (ticker, jahr) -> Ausschüttung je Stück, mindert die Vorabpauschale
+
+    def jahr_neu(j):
+        if j not in jahre:
+            jahre[j] = dict(aktien_gewinne=0.0, aktien_verluste=0.0, sonst_ertraege=0.0, sonst_verluste=0.0, dividenden=0.0,
+                            vorabpauschale=0.0, fonds_gewinne=0.0, steuerfrei_tf=0.0, qst_anrechenbar=0.0, qst_gezahlt=0.0,
+                            topf_aktie_start=topf_aktie, topf_sonst_start=topf_sonst, steuer=0.0, kapest=0.0, soli=0.0, kist=0.0,
+                            erstattungen=0.0, gezahlt=0.0, fsa=fsa_basis if j >= 2023 else fsa_basis * 0.801, privat_gewinn=0.0)
+        return jahre[j]
+
+    def jahressteuer(J):
+        """Steuer des Jahres aus den Summen (Verrechnungsreihenfolge wie bei der Bank)."""
+        a = J["aktien_gewinne"] - J["aktien_verluste"] - J["topf_aktie_start"]
+        s = J["sonst_ertraege"] - J["sonst_verluste"] - J["topf_sonst_start"]
+        rest_a = max(-a, 0.0)
+        a = max(a, 0.0)
+        if s < 0:            # allgemeine Verluste dürfen auch Aktiengewinne mindern, Aktienverluste aber nur Aktiengewinne
+            nutz = min(-s, a)
+            a -= nutz
+            s += nutz
+        rest_s = max(-s, 0.0)
+        s = max(s, 0.0)
+        ertrag = a + s
+        fsa_genutzt = min(ertrag, J["fsa"])
+        bem = ertrag - fsa_genutzt
+        kap = bem * kap_s
+        anr = min(J["qst_anrechenbar"], kap)
+        kap -= anr
+        soli = kap * 0.055
+        kist = kap * kirche
+        return dict(steuer=kap + soli + kist, kapest=kap, soli=soli, kist=kist, fsa_genutzt=fsa_genutzt, bemessung=bem,
+                    rest_aktie=rest_a, rest_sonst=rest_s, qst_angerechnet=anr, ertrag=ertrag)
+
+    aktuelles_jahr = None
+    for b in ereignisse:
+        j = int(b["datum"][:4])
+        if aktuelles_jahr is not None and j != aktuelles_jahr:
+            # Jahreswechsel: Restverluste wandern in die Töpfe des neuen Jahres
+            e_ = jahressteuer(jahre[aktuelles_jahr])
+            topf_aktie, topf_sonst = e_["rest_aktie"], e_["rest_sonst"]
+        aktuelles_jahr = j
+        J = jahr_neu(j)
+        vorher = J["steuer"]
+        tk = b.get("ticker", "")
+        anlass, ertrag_txt = "", 0.0
+        if b["typ"] in ("kauf", "sparplan"):
+            kosten = (b["stueck"] * b["kurs"] + b.get("gebuehr", 0.0)) / b["stueck"] if b["stueck"] else 0.0
+            lose.setdefault(tk, []).append([b["stueck"], kosten, b["datum"], 0.0])
+            continue
+        a_ = art(tk, b.get("name", ""))
+        if b["typ"] == "verkauf":
+            rest = b["stueck"]
+            erloes_je = b["kurs"] - (b.get("gebuehr", 0.0) / b["stueck"] if b["stueck"] else 0.0)
+            gewinn, gewinn_privat_frei, gewinn_privat_pflicht = 0.0, 0.0, 0.0
+            while rest > 1e-9 and lose.get(tk):
+                los = lose[tk][0]
+                n = min(rest, los[0])
+                g = n * (erloes_je - los[1] - los[3])
+                if a_["kat"] == "privat":
+                    jahr_frei = (pd.Timestamp(b["datum"]) - pd.Timestamp(los[2])).days > 365
+                    if jahr_frei:
+                        gewinn_privat_frei += g
+                    else:
+                        gewinn_privat_pflicht += g
+                else:
+                    gewinn += g
+                los[0] -= n
+                rest -= n
+                if los[0] <= 1e-9:
+                    lose[tk].pop(0)
+            if a_["kat"] == "privat":
+                J["privat_gewinn"] += gewinn_privat_pflicht
+                privat.append(dict(datum=b["datum"], ticker=tk, name=b.get("name", tk), steuerfrei=gewinn_privat_frei, pflichtig=gewinn_privat_pflicht,
+                                   gedacht=b.get("gedacht", False)))
+                continue
+            if a_["kat"] == "aktie":
+                if gewinn >= 0:
+                    J["aktien_gewinne"] += gewinn
+                else:
+                    J["aktien_verluste"] += -gewinn
+                anlass, ertrag_txt = "Verkauf (Aktie)", gewinn
+            else:
+                steuerpflichtig = gewinn * (1 - a_["tf"])
+                J["steuerfrei_tf"] += gewinn * a_["tf"] if gewinn > 0 else 0.0
+                if a_["kat"] == "fonds":
+                    J["fonds_gewinne"] += steuerpflichtig
+                if steuerpflichtig >= 0:
+                    J["sonst_ertraege"] += steuerpflichtig
+                else:
+                    J["sonst_verluste"] += -steuerpflichtig
+                anlass, ertrag_txt = "Verkauf (Fonds)" if a_["kat"] == "fonds" else "Verkauf", steuerpflichtig
+        elif b["typ"] == "dividende":
+            brutto = b["betrag"]
+            if a_["kat"] == "fonds":
+                steuerpflichtig = brutto * (1 - a_["tf"])
+                J["steuerfrei_tf"] += brutto * a_["tf"]
+                ausschuettung_jahr[(tk, j)] = ausschuettung_jahr.get((tk, j), 0.0) + b.get("kurs", 0.0)
+            else:
+                steuerpflichtig = brutto
+                q = a_.get("qst", 0.0)
+                if q > 0:
+                    J["qst_gezahlt"] += brutto * q
+                    J["qst_anrechenbar"] += brutto * min(q, 0.15)
+                    if q > 0.15:
+                        qst_zurueck.append(dict(datum=b["datum"], ticker=tk, name=b.get("name", tk), land=a_.get("land", ""),
+                                                betrag=brutto * (q - 0.15), satz=q))
+            J["sonst_ertraege"] += steuerpflichtig
+            J["dividenden"] += steuerpflichtig
+            anlass, ertrag_txt = "Dividende" if a_["kat"] != "fonds" else "Ausschüttung", steuerpflichtig
+        elif b["typ"] == "vorabpauschale":
+            vj, bz = b["jahr_fuer"], BASISZINS.get(b["jahr_fuer"], 0.0)
+            summe, vp_namen = 0.0, []
+            for tk2, ls in lose.items():
+                a2 = art(tk2)
+                if a2["kat"] != "fonds" or not a2["thes"] or preise is None or tk2 not in preise:
+                    continue
+                s_ = preise[tk2]
+                s_vj = s_[s_.index.year == vj].dropna()
+                s_vor = s_[s_.index.year < vj].dropna()
+                if not len(s_vj):
+                    continue
+                p_start = float(s_vor.iloc[-1]) if len(s_vor) else float(s_vj.iloc[0])
+                p_ende = float(s_vj.iloc[-1])
+                aus = ausschuettung_jahr.get((tk2, vj), 0.0)
+                for los in ls:
+                    if los[0] <= 1e-9 or int(los[2][:4]) > vj:
+                        continue
+                    monate = 12 if int(los[2][:4]) < vj else 13 - int(los[2][5:7])
+                    basisertrag = p_start * bz * 0.7 * monate / 12
+                    vp = max(min(basisertrag, max(p_ende - p_start + aus, 0.0)) - aus, 0.0)
+                    los[3] += vp           # schon versteuerte Vorabpauschale mindert später den Verkaufsgewinn
+                    summe += vp * los[0] * (1 - a2["tf"])
+                    if vp > 0 and tk2 not in vp_namen:
+                        vp_namen.append(tk2)
+            if summe <= 0.005:
+                continue
+            J["sonst_ertraege"] += summe
+            J["vorabpauschale"] += summe
+            anlass, ertrag_txt = f"Vorabpauschale {vj}" + (" (geschätzt)" if b.get("geschaetzt") else ""), summe
+            namen_ = {x.get("ticker"): x.get("name") for x in R.get("buchungen", []) if x.get("ticker")}
+            b = dict(b, name=", ".join(namen_.get(t_) or t_ for t_ in vp_namen))
+        else:
+            continue
+        e_ = jahressteuer(J)
+        for k_ in ("steuer", "kapest", "soli", "kist"):
+            J[k_] = e_[k_]
+        delta = J["steuer"] - vorher
+        if delta > 0.005:
+            J["gezahlt"] += delta
+        elif delta < -0.005:
+            J["erstattungen"] += -delta
+        buchungen.append(dict(datum=b["datum"], anlass=anlass, ticker=tk, name=b.get("name", tk), ertrag=ertrag_txt, steuer=delta,
+                              gedacht=b.get("gedacht", False)))
+    for j, J in jahre.items():
+        e_ = jahressteuer(J)
+        J.update(fsa_genutzt=e_["fsa_genutzt"], bemessung=e_["bemessung"], topf_aktie_ende=e_["rest_aktie"] + 0.0, topf_sonst_ende=e_["rest_sonst"] + 0.0,
+                 qst_angerechnet=e_["qst_angerechnet"], ertrag=e_["ertrag"])
+    return dict(jahre=jahre, buchungen=buchungen, privat=privat, quellensteuer_zurueck=qst_zurueck, lose=lose,
+                saetze=dict(kapest=kap_s, soli=soli_s, kist=kist_s, gesamt=(kap_s + soli_s + kist_s)))
+
+
+def steuer_verkauf_vorab(d, R, ticker, stueck, kurs, datum=None, arten=None):
+    """Wie die Steuersimulation in der Ordermaske: Was kostet dieser Verkauf heute an Steuern?"""
+    datum = datum or dt.date.today().isoformat()
+    name = next((p["name"] for p in R["positionen"] if p["ticker"] == ticker), ticker)
+    ohne = steuer_simulation(d, R, arten=arten)
+    mit = steuer_simulation(d, R, extra=[dict(id="999999998", datum=datum, typ="verkauf", ticker=ticker, name=name, stueck=float(stueck),
+                                              kurs=float(kurs), gebuehr=float(d.get("gebuehr", 0.0)), gedacht=True)], arten=arten)
+    b = next((x for x in mit["buchungen"] if x.get("gedacht")), None)
+    p = next((x for x in mit["privat"] if x.get("gedacht")), None)
+    j = int(datum[:4])
+    J0, J1 = ohne["jahre"].get(j, {}), mit["jahre"].get(j, {})
+    erloes = float(stueck) * float(kurs) - float(d.get("gebuehr", 0.0))
+    steuer = (b["steuer"] if b else 0.0)
+    return dict(erloes=erloes, ertrag=(b["ertrag"] if b else None), steuer=steuer, netto=erloes - steuer,
+                privat=p, fsa_vorher=J0.get("fsa", 0) - J0.get("fsa_genutzt", 0), fsa_nachher=J1.get("fsa", 0) - J1.get("fsa_genutzt", 0),
+                topf_aktie_nachher=J1.get("topf_aktie_ende", 0.0), topf_sonst_nachher=J1.get("topf_sonst_ende", 0.0), art=steuer_art(ticker, name))
 
 
 if __name__ == "__main__":

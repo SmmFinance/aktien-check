@@ -37,9 +37,10 @@ Selbst ausführen geht auch (Python 3 und `pip install yfinance pandas numpy`):
 
 ## Wie das Ergebnis entsteht
 **Note (0–100) = nur die Kennzahlen.**
-Bei Aktien: Bewertung 25 % (KGV, PEG, EV/EBITDA, Free-Cashflow-Rendite), Profitabilität 20 %,
-Wachstum 20 %, Bilanz 15 %, Kurstrend 10 %, Analysten 10 %.
-Bei ETFs: Rendite 35 %, Risiko 30 %, Kurstrend 20 %, Fondsgröße 15 %.
+Bei Aktien: Wachstum 30 %, Bewertung 25 % (KGV, PEG, EV/EBITDA, Free-Cashflow-Rendite), Kurstrend 20 %,
+Profitabilität 15 %, Bilanz 5 %, Analysten 5 %.
+Bei klassischen ETFs (MSCI World, S&P 500, DAX …): Rendite 35 %, Risiko 30 %, Kurstrend 20 %, Fondsgröße 15 %.
+Bei Themen-ETFs (Schwellenländer, Branchen, Nasdaq, Nebenwerte …): Kurstrend 55 %, Rendite 20 %, Risiko 17 %, Fondsgröße 8 %.
 
 - ab 65: **Kaufkandidat** · 50 bis 64: **Beobachten** · unter 50: **Finger weg**
 
