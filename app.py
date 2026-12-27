@@ -276,6 +276,45 @@ def lade_labor():
     return A.labor_kurse()
 
 
+@st.cache_data(ttl=6 * 3600, show_spinner=False)
+def lade_labor_wert(ticker):
+    return A.labor_wert(ticker)
+
+
+LABOR_EIGEN_DATEI = os.path.join(A.REPORT_DIR, "labor_eigene.json")
+
+
+def labor_eigene():
+    try:
+        with open(LABOR_EIGEN_DATEI, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def labor_eigene_setzen(name, ticker=None):
+    d = labor_eigene()
+    if ticker:
+        d[name] = ticker
+    else:
+        d.pop(name, None)
+    os.makedirs(A.REPORT_DIR, exist_ok=True)
+    with open(LABOR_EIGEN_DATEI, "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False, indent=1)
+
+
+def kurzname(n):
+    """„iShares Global Water UCITS ETF USD (Dist)“ -> „iShares Global Water“."""
+    import re
+    k = re.split(r"\s+(UCITS|ETF|\()", n, maxsplit=1)[0].strip(" -")
+    return (k or n)[:38]
+
+
+def _labor_hinzu(name, ticker):
+    labor_eigene_setzen(name, ticker)
+    st.session_state["suche_labor"] = ""
+
+
 @st.cache_data(ttl=24 * 3600, show_spinner=False)
 def lade_suche(text):
     return A.suche(text)
@@ -368,7 +407,7 @@ def letzter_screener():
     return (pd.read_json(dateien[-1]), os.path.basename(dateien[-1])[9:19]) if dateien else (None, None)
 
 
-def suchfeld(key, platzhalter="Name, WKN, ISIN oder Ticker, z. B. Siemens, 723610 oder DE0007236101", label="Suche"):
+def suchfeld(key, platzhalter="Name, WKN, ISIN, Index oder Thema, z. B. Siemens, Nasdaq 100 oder Wasser ETF", label="Suche"):
     """Suchleiste mit Trefferliste. Gibt die Treffer zurück (Liste von dicts)."""
     q = st.text_input(label, key=key, placeholder=platzhalter, label_visibility="collapsed", icon=":material/search:")
     if not q.strip():
@@ -590,7 +629,7 @@ with tab_analyse:
         v = [x for x in st.session_state["verlauf"] if x != r["ticker"]]
         st.session_state["verlauf"] = ([r["ticker"]] + v)[:6]
         info, p = r["info"], r["p"]
-        teile = [({"thema": "Themen-ETF", "klassisch": "Klassischer ETF"}.get(r.get("etf_typ"), "ETF")) if r["ist_etf"] else "Aktie"] + [x for x in (info.get("sector"), info.get("country")) if x]
+        teile = [("Index" if r.get("ist_index") else {"thema": "Themen-ETF", "klassisch": "Klassischer ETF"}.get(r.get("etf_typ"), "ETF")) if r["ist_etf"] else "Aktie"] + [x for x in (info.get("sector"), info.get("country")) if x]
         kurs = f'{A.fmt(p["kurs"], nk=2)} {r["waehrung"]}' if p else ""
         md(f'<div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:8px;margin:1.2rem 0 1rem;'
            f'padding-top:1rem;border-top:1px solid {C["line"]}">'
@@ -1392,8 +1431,40 @@ with tab_labor:
         K = None
         st.error(f"Die Kursdaten ließen sich gerade nicht laden ({type(err).__name__}). Bitte später noch einmal versuchen.")
     if K is not None and len(K):
+        with st.expander("Eigenen Index oder ETF dazunehmen", icon=":material/add_circle:"):
+            md('<p class="small muted" style="margin-top:0">Suche nach Name, Ticker, WKN oder ISIN, auch auf Deutsch, z. B. „Wasser ETF“, '
+               '„Schwellenländer ETF“ oder „Hang Seng“. Der Wert steht danach bei jeder Strategie in der Index-Auswahl.</p>')
+            treffer_l, q_l = suchfeld("suche_labor", "z. B. Cyber Security ETF, Indien ETF, SDAX, A0RPWH")
+            if treffer_l:
+                for i, t in enumerate(treffer_l[:6]):
+                    st.button(f'{t["name"]} · {t["symbol"]} · {t["art"]}', key=f"lab_hinzu_{i}_{t['symbol']}", width="stretch",
+                              on_click=_labor_hinzu, args=(f'{kurzname(t["name"])} ({t["symbol"]})', t["symbol"]))
+            elif treffer_l is not None:
+                st.caption("Nichts gefunden.")
+            eig_ = labor_eigene()
+            if eig_:
+                md('<div class="eyebrow" style="margin:10px 0 4px">Deine Werte im Labor</div>')
+                for n_, t_ in list(eig_.items()):
+                    c1_, c2_ = st.columns([5, 1], vertical_alignment="center")
+                    c1_.markdown(f"{e(n_)}", unsafe_allow_html=True)
+                    if c2_.button("Entfernen", key=f"lab_weg_{t_}"):
+                        labor_eigene_setzen(n_)
+                        st.rerun()
+        fehlt = []
+        for n_, t_ in labor_eigene().items():
+            try:
+                reihe = lade_labor_wert(t_)
+                K = K.copy() if n_ not in K.columns else K
+                K[n_] = reihe.reindex(K.index.union(reihe.index)).ffill().reindex(K.index)
+            except Exception:
+                fehlt.append(n_)
+        if fehlt:
+            st.warning("Für " + ", ".join(fehlt) + " gibt es gerade keine Kurse.")
         regeln = list(A.LABOR_REGELN)
-        idx_namen = list(A.LABOR_INDIZES) + ["Gold"]
+        idx_namen = list(A.LABOR_INDIZES) + ["Gold"] + [n_ for n_ in A.LABOR_ETFS if n_ in K.columns] + [n_ for n_ in labor_eigene() if n_ in K.columns]
+        for k_ in [k_ for k_ in st.session_state if str(k_).startswith(("lab_A_", "lab_B_"))]:
+            if st.session_state[k_] not in idx_namen:
+                del st.session_state[k_]
         w1, w2, w3 = st.columns([1.2, 1.2, 1.4])
 
         def strategie_wahl(sp, seite, regel_std, idx_std):
@@ -1518,7 +1589,7 @@ with tab_labor:
 
         md(f'<p class="hinweis">Daten {K.index[0]:%m/%Y} bis {K.index[-1]:%d.%m.%Y} von Yahoo Finance. '
            'Vereinfacht: keine Kosten, keine Steuern, kein Zins auf Bargeld. DAX, MDAX, SDAX und TecDAX enthalten Dividenden, alle anderen Indizes nicht. '
-           'Ausländische Indizes sind in ihrer Währung gerechnet (S&P 500, Nasdaq, Dow in Dollar, Nikkei in Yen), Gold in Euro. '
+           'Ausländische Indizes sind in ihrer Währung gerechnet (S&P 500, Nasdaq, Dow in Dollar, Nikkei in Yen), Gold und die Xetra-ETFs in Euro. '
            'Häufiges Handeln wie bei Mad Monday kostet in echt deutlich mehr. Keine Anlageberatung.</p>')
 
 

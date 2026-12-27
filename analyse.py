@@ -298,7 +298,7 @@ EMPFEHLUNG = {"strong_buy": "Stark kaufen", "buy": "Kaufen", "hold": "Halten", "
               "strong_sell": "Stark verkaufen", "none": "–"}
 
 
-def steckbrief(info, p, ist_etf):
+def steckbrief(info, p, ist_etf, ist_index=False):
     """Die wichtigsten Rohwerte auf einen Blick, nach Bereichen. Liefert [(Bereich, [(Kennzahl, Wert, Erklärung)])]."""
     w = info.get("currency", "")
     fw = info.get("financialCurrency") or w
@@ -313,6 +313,17 @@ def steckbrief(info, p, ist_etf):
     def pct_roh(x, nk=1):   # Yahoo liefert manche Werte schon in Prozent
         return "–" if x is None else fmt(x / 100, "pct", nk)
 
+    if ist_index:
+        return [
+            ("Index", [("Name", info.get("longName") or info.get("shortName") or "–", ""), ("Währung", w or "–", ""),
+                       ("Hinweis", "Index direkt nicht kaufbar", "dafür gibt es ETFs, z. B. über die Suche „<Name> ETF“")]),
+            ("Wertentwicklung", [("Rendite 12 Monate", fmt(p.get("rend_1j"), "pct"), ""),
+                                 ("Rendite p.a. 3 Jahre", fmt(p.get("rend_3j_pa"), "pct"), ""),
+                                 ("Abstand zum 1-Jahres-Hoch", fmt(p.get("vom_hoch"), "pct"), ""),
+                                 ("Abstand zur 200-Tage-Linie", fmt(p.get("abstand_200t"), "pct"), f'Linie bei {fmt(p.get("linie_200"), nk=2)}')]),
+            ("Risiko", [("Schwankung p.a.", fmt(p.get("vola"), "pct"), "wie stark der Kurs normal hin und her geht"),
+                        ("Größter Verlust (3 J.)", fmt(p.get("max_dd_3j"), "pct"), "vom Hoch bis zum Tief")]),
+        ]
     if ist_etf:
         return [
             ("Fonds", [("Laufende Kosten (TER)", pct_roh(info.get("netExpenseRatio") or info.get("annualReportExpenseRatio"), 2), "pro Jahr, steckt im Kurs"),
@@ -534,12 +545,17 @@ def berechne(eingabe, news=None):
     if not info and not len(c):
         raise ValueError(f"Keine Daten für '{eingabe}' gefunden. Probier den Ticker mit Börsenkürzel, z.B. SAP.DE, RHM.DE, AAPL.")
     p = preis_kennzahlen(c)
-    ist_etf = info.get("quoteType") == "ETF"
+    ist_index = info.get("quoteType") == "INDEX" or ticker.startswith("^")
+    ist_etf = info.get("quoteType") == "ETF" or ist_index
     name = info.get("longName") or info.get("shortName") or ticker
     waehrung = info.get("currency", "")
 
     etf_typ = etf_art(info, ticker) if ist_etf else None
+    if ist_index:   # breite Leitindizes gelten als klassisch, alles andere wie ein Themen-ETF
+        etf_typ = "klassisch" if ticker in ("^GDAXI", "^GSPC", "^STOXX50E", "^STOXX", "^DJI", "^FTSE", "^SSMI", "^FCHI", "^N225") else "thema"
     gruppen = kennzahlen_etf(info, p, etf_typ) if ist_etf else kennzahlen_aktie(info, p)
+    if ist_index:
+        gruppen.pop("Fondsgröße", None)
     k_score, k_teil, abdeckung = gruppen_score(gruppen)
 
     heimat = "^GDAXI" if ticker.endswith((".DE", ".F")) else "^STOXX50E" if ticker.endswith((".PA", ".AS", ".MI", ".MC")) else "^GSPC"
@@ -567,7 +583,7 @@ def berechne(eingabe, news=None):
     return dict(signal200=sig, ticker=ticker, info=info, kurse=c, p=p, ist_etf=ist_etf, etf_typ=etf_typ, name=name, waehrung=waehrung,
                 gruppen=gruppen, k_score=k_score, k_teil=k_teil, abdeckung=abdeckung, heimat=heimat,
                 m_zeilen=m_zeilen, eurusd=eurusd, abzug=abzug, risiko_hinweise=risiko_hinweise,
-                steckbrief=steckbrief(info, p, ist_etf),
+                steckbrief=steckbrief(info, p, ist_etf, ist_index), ist_index=ist_index,
                 m_score=m_score, news=news, gesamt=gesamt, urteil=urteil, erkl=erkl, ampel=ampel, timing=timing)
 
 
@@ -789,6 +805,12 @@ LABOR_START = "2004-01-01"
 LABOR_INDIZES = {"DAX": "^GDAXI", "MDAX": "^MDAXI", "SDAX": "^SDAXI", "TecDAX": "^TECDAX", "Euro Stoxx 50": "^STOXX50E",
                  "S&P 500": "^GSPC", "Nasdaq 100": "^NDX", "Dow Jones": "^DJI", "Russell 2000": "^RUT", "Nikkei 225": "^N225",
                  "FTSE 100": "^FTSE", "SMI": "^SSMI", "CAC 40": "^FCHI"}
+# Beliebte ETFs an Xetra (in Euro) als weitere Bausteine, auch auf der iPad-Seite
+LABOR_ETFS = {"MSCI World ETF": "EUNL.DE", "All-World ETF": "VGWL.DE", "Schwellenländer ETF": "IS3N.DE", "Europa 600 ETF": "EXSA.DE",
+              "Welt Nebenwerte ETF": "IUSN.DE", "Welt Technologie ETF": "XDWT.DE", "Halbleiter ETF": "VVSM.DE",
+              "KI & Big Data ETF": "XAIX.DE", "Cyber Security ETF": "USPY.DE", "Robotik ETF": "2B76.DE", "Wasser ETF": "IQQQ.DE",
+              "Saubere Energie ETF": "IQQH.DE", "Gesundheit ETF": "XDWH.DE", "Banken Europa ETF": "EXV1.DE",
+              "Immobilien ETF": "IQQ6.DE", "Indien ETF": "QDV5.DE", "Rüstung ETF": "ASWC.DE"}
 LABOR_MIT_DIVIDENDEN = ("DAX", "MDAX", "SDAX", "TecDAX")   # deutsche Performance-Indizes, alle anderen sind Kursindizes
 LABOR_WAEHRUNG = {"S&P 500": "Dollar", "Nasdaq 100": "Dollar", "Dow Jones": "Dollar", "Russell 2000": "Dollar", "Nikkei 225": "Yen",
                   "FTSE 100": "Pfund", "SMI": "Franken"}
@@ -824,7 +846,7 @@ def labor_text(regel, idx):
 
 def labor_kurse(start=LABOR_START):
     """Schlusskurse aller Labor-Indizes plus Gold in Euro. Ein Index fehlt vor seinem ersten Kurs (NaN)."""
-    tick = dict(LABOR_INDIZES, GOLD_USD="GC=F", EURUSD="EURUSD=X")
+    tick = dict(LABOR_INDIZES, **LABOR_ETFS, GOLD_USD="GC=F", EURUSD="EURUSD=X")
     d = yf.download(list(tick.values()), start=start, progress=False, auto_adjust=True)["Close"]
     d = d.rename(columns={v: k for k, v in tick.items()})
     d.index = pd.to_datetime(d.index).tz_localize(None)
@@ -832,7 +854,20 @@ def labor_kurse(start=LABOR_START):
     d = d[d.index >= max(d["DAX"].first_valid_index(), d["EURUSD"].first_valid_index())]
     d = d.ffill()
     d["Gold"] = d["GOLD_USD"] / d["EURUSD"]
-    return d[[c for c in LABOR_INDIZES if c in d.columns] + ["Gold"]]
+    return d[[c for c in LABOR_INDIZES if c in d.columns] + ["Gold"] + [c for c in LABOR_ETFS if c in d.columns]]
+
+
+def labor_wert(ticker, start=LABOR_START):
+    """Schlusskurse eines beliebigen Werts (Index, ETF, Aktie) für das Labor, in seiner Währung."""
+    d = yf.download(ticker, start=start, progress=False, auto_adjust=True)["Close"]
+    if isinstance(d, pd.DataFrame):
+        d = d.iloc[:, 0]
+    d = d.dropna()
+    d.index = pd.to_datetime(d.index).tz_localize(None)
+    d = d[d.index.weekday < 5]
+    if len(d) < 60:
+        raise ValueError("zu wenig Kurse")
+    return d
 
 
 def _labor_dritter_freitag(j, m):
@@ -913,7 +948,7 @@ def labor_tageskurse_web(k):
     return dict(dates=[d.strftime("%Y-%m-%d") for d in k.index],
                 kurse={c: [None if pd.isna(v) else float(f"{v:.6g}") for v in k[c]] for c in k.columns},
                 regeln={n: dict(gruppe=g, felder=[list(f) for f in fe], text=t) for n, (g, fe, t) in LABOR_REGELN.items()},
-                standard=[[r, list(i)] for r, i in LABOR_STANDARD], mit_div=list(LABOR_MIT_DIVIDENDEN), waehrung=LABOR_WAEHRUNG,
+                standard=[[r, list(i)] for r, i in LABOR_STANDARD], mit_div=list(LABOR_MIT_DIVIDENDEN), etfs=list(LABOR_ETFS), waehrung=LABOR_WAEHRUNG,
                 stand=dt.date.today().strftime("%d.%m.%Y"))
 
 
@@ -989,6 +1024,36 @@ def _treffer(q):
         return []
 
 
+# Bekannte Indizes per Name (Yahoo findet sonst zuerst Futures)
+INDEX_NAMEN = {"DAX": "^GDAXI", "MDAX": "^MDAXI", "SDAX": "^SDAXI", "TECDAX": "^TECDAX", "EURO STOXX 50": "^STOXX50E", "EUROSTOXX": "^STOXX50E",
+               "STOXX 600": "^STOXX", "S&P 500": "^GSPC", "S&P500": "^GSPC", "SP500": "^GSPC", "NASDAQ 100": "^NDX", "NASDAQ100": "^NDX",
+               "NASDAQ": "^IXIC", "DOW JONES": "^DJI", "DOW": "^DJI", "RUSSELL 2000": "^RUT", "NIKKEI": "^N225", "FTSE 100": "^FTSE",
+               "SMI": "^SSMI", "CAC 40": "^FCHI", "CAC": "^FCHI", "HANG SENG": "^HSI", "ATX": "^ATX", "IBEX": "^IBEX", "FTSE MIB": "FTSEMIB.MI",
+               "AEX": "^AEX", "KOSPI": "^KS11", "SENSEX": "^BSESN", "NIFTY": "^NSEI", "MSCI WORLD": "URTH", "VIX": "^VIX"}
+# Deutsche Suchwörter für Themen -> englisch, wie die ETFs heißen
+SUCH_DEUTSCH = {"SCHWELLENLÄNDER": "Emerging Markets", "SCHWELLENLAENDER": "Emerging Markets", "WASSER": "Water", "RÜSTUNG": "Defence",
+                "RUESTUNG": "Defence", "VERTEIDIGUNG": "Defence", "HALBLEITER": "Semiconductor", "CHIPS": "Semiconductor",
+                "GESUNDHEIT": "Healthcare", "SAUBERE ENERGIE": "Clean Energy", "ERNEUERBARE": "Clean Energy", "KI": "Artificial Intelligence",
+                "KÜNSTLICHE INTELLIGENZ": "Artificial Intelligence", "ROBOTIK": "Robotics", "DIVIDENDE": "Dividend", "IMMOBILIEN": "Real Estate",
+                "BANKEN": "Banks", "INDIEN": "India", "EUROPA": "Europe", "WELT": "World", "NEBENWERTE": "Small Cap", "ROHSTOFFE": "Commodity",
+                "INFRASTRUKTUR": "Infrastructure", "CYBERSICHERHEIT": "Cyber Security", "ENERGIE": "Energy", "KONSUM": "Consumer",
+                "TECHNOLOGIE": "Technology", "BIOTECHNOLOGIE": "Biotech", "GOLDMINEN": "Gold Miners", "UMWELT": "Clean Energy",
+                "NACHHALTIG": "ESG", "ANLEIHEN": "Bond", "STAATSANLEIHEN": "Government Bond", "GELDMARKT": "Money Market"}
+
+
+def _such_varianten(t):
+    """Suchanfrage plus Übersetzung ins Englische. Bei „ETF“ zuerst europäische ETFs (UCITS), die man in Deutschland kaufen kann."""
+    import re
+    uebersetzt = t
+    for de, en in sorted(SUCH_DEUTSCH.items(), key=lambda x: -len(x[0])):
+        uebersetzt = re.sub(r"(?<![\wÄÖÜäöü])" + re.escape(de) + r"(?![\wÄÖÜäöü])", en, uebersetzt, flags=re.IGNORECASE)
+    var = [uebersetzt] if uebersetzt != t else [t]   # deutsches Wort nicht zusätzlich suchen, das bringt Zufallstreffer
+    if "ETF" in t.upper() and "UCITS" not in t.upper():
+        kern = " ".join(w for w in uebersetzt.split() if w.upper() != "ETF")
+        var = [f"{kern} UCITS ETF"] + var
+    return list(dict.fromkeys(var))
+
+
 def suche(text, n=10):
     """Sucht Aktien, ETFs, ETCs, Indizes nach Name, Ticker, WKN oder ISIN.
     Liefert eine Liste von dicts: symbol, name, art, boerse, quelle."""
@@ -1007,8 +1072,11 @@ def suche(text, n=10):
             abfragen.append(WKN_BEKANNT[T])
         abfragen.append(wkn_zu_isin(T))
     else:
-        abfragen = [t]
+        abfragen = _such_varianten(t)
     roh = []
+    idx_sym = INDEX_NAMEN.get(" ".join(t.upper().replace("INDEX", "").split()))
+    if quelle == "Name" and idx_sym:
+        roh.append({"symbol": idx_sym, "shortname": t.strip(), "quoteType": "INDEX" if idx_sym.startswith("^") else "ETF", "exchange": ""})
     for q in abfragen:
         treffer = _treffer(q)
         if q in WKN_BEKANNT.values():          # bekannter Ticker: nur genau diesen, keine ähnlich klingenden Hebel-ETFs
@@ -1037,6 +1105,17 @@ def suche(text, n=10):
     # bei WKN/ISIN: deutsche Börse zuerst; bei Namen: Yahoos Reihenfolge, aber deutsche Börse vor dem gleichen Titel woanders
     if quelle != "Name":
         out.sort(key=lambda d: d["_r"])
+    else:   # Yahoos Reihenfolge, Futures ans Ende, gleicher Titel nur einmal (deutscher Börsenplatz bevorzugt)
+        out.sort(key=lambda d: d["art"] == "Rohstoff" and "=F" in d["symbol"])
+        besten = {}
+        for i, d in enumerate(out):
+            k = (d["name"].upper(), d["art"])
+            if k not in besten or d["_r"][1] < out[besten[k]]["_r"][1]:
+                besten[k] = i
+        erste = {}
+        for i, d in enumerate(out):
+            erste.setdefault((d["name"].upper(), d["art"]), i)
+        out = [out[besten[k]] for k, _ in sorted(erste.items(), key=lambda x: x[1])]
     for d in out:
         d.pop("_r")
     return out[:n]
