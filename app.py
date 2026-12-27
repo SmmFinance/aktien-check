@@ -437,6 +437,44 @@ with tab_vorschlag:
             md(f'<p class="small muted" style="margin-top:.6rem">Mit mindestens {A.MIN_POSITION_EUR} € pro Position: '
                f'{int(frei // A.MIN_POSITION_EUR)} Position(en) mit {A.fmt(frei, nk=0)} € verfügbarem Geld. Zwei verschiedene Branchen streuen das Risiko.</p>')
 
+        # Signale: Merkliste und Depot-Positionen, die in den letzten 10 Handelstagen die 200-Tage-Linie gekreuzt haben
+        beobachtet = {x["ticker"]: (x["name"], "Merkliste") for x in merkliste()}
+        try:
+            dep_ = A.depot_laden()
+            if dep_ and dep_.get("buchungen") or dep_ and dep_.get("sparplaene"):
+                for p_ in lade_depot(json.dumps(dep_, sort_keys=True))["positionen"]:
+                    beobachtet[p_["ticker"]] = (p_["name"], "im Depot")
+        except Exception:
+            pass
+        signale = []
+        for tk_, (name_, wo_) in beobachtet.items():
+            try:
+                kz_ = A.letzte_kreuzung(lade_hebel(tk_))
+            except Exception:
+                kz_ = None
+            if kz_:
+                signale.append((kz_["datum"], tk_, name_, wo_, kz_))
+        if signale:
+            md('<h3 style="margin:1.4rem 0 .5rem">Neue Signale</h3>')
+            zeilen = ""
+            for datum_, tk_, name_, wo_, kz_ in sorted(signale, key=lambda x: x[0], reverse=True):
+                if kz_["nach_oben"]:
+                    was = "über die 200-Tage-Linie gestiegen"
+                    regel = "Kaufsignal, wenn auch die Zahlen passen." if wo_ == "Merkliste" else "Trend wieder intakt."
+                    f_ = "good"
+                else:
+                    was = "unter die 200-Tage-Linie gefallen"
+                    regel = "Nach deiner Regel ein Verkaufssignal." if wo_ == "im Depot" else "Erst einmal nicht kaufen."
+                    f_ = "bad"
+                if kz_["jetzt_ueber"] != kz_["nach_oben"]:
+                    regel = "Inzwischen schon wieder auf der anderen Seite, also eher ein Fehlsignal."
+                    f_ = "muted"
+                zeilen += (f'<div style="display:grid;grid-template-columns:14px minmax(0,1fr);gap:10px;padding:7px 0">'
+                           f'<span class="dot" style="background:{C[f_]};margin-top:8px"></span><span><b>{e(name_)}</b> '
+                           f'<span class="small muted">({e(wo_)})</span> ist am {datum_:%d.%m.} {was}. {regel} '
+                           f'<span class="small muted">Abstand jetzt {A.fmt(kz_["abstand"], "pct")}.</span></span></div>')
+            md(f'<div class="card">{zeilen}</div>')
+
         ml = merkliste()
         if ml:
             md('<h3 style="margin:1.8rem 0 .5rem">Deine Merkliste</h3>')
@@ -689,6 +727,29 @@ with tab_analyse:
             md(f'<div class="card">{punkte}<div class="eyebrow" style="margin-top:12px">Politische Risiken</div>'
                f'<ul class="small" style="margin:.4rem 0 0;padding-left:18px">{risiken}</ul>{extra}</div>')
 
+        # Andere Aktien aus derselben Branche (aus der Rangliste)
+        branche = info.get("sector")
+        if branche and df_s is not None and not r["ist_etf"]:
+            andere = df_s[(df_s.sektor == branche) & (df_s.ticker != r["ticker"])].sort_values("note", ascending=False).head(6)
+            if len(andere):
+                st.write("")
+                st.markdown(f"### Andere aus der Branche {e(branche)}")
+                f_, l_ = URTEIL.get(r["urteil"], ("muted", r["urteil"]))
+                zeilen = (f'<tr style="background:{C["grid"]}"><td><b>{e(r["name"])}</b> <span class="small muted">(dieser Wert)</span></td>'
+                          f'<td class="r">{r["k_score"]:.0f}</td><td>{pill(l_, f_)}</td><td class="r">{pz(p.get("abstand_200t") if p else None)}</td></tr>')
+                for _, z in andere.iterrows():
+                    f_, l_ = URTEIL[z["urteil"]]
+                    zeilen += (f'<tr><td><b>{e(z["name"])}</b><br><span class="mono small muted">{e(z["ticker"])} · {e(z["gruppe"])}</span></td>'
+                               f'<td class="r">{int(z["note"])}</td><td>{pill(l_, f_)}</td><td class="r">{pz(z["abstand_200"])}</td></tr>')
+                md(f'<div class="card" style="padding:6px 8px;overflow-x:auto"><table class="rank"><tr><th>Name</th><th class="r">Note</th>'
+                   f'<th>Urteil</th><th class="r">Abstand 200-Tage-Linie</th></tr>{zeilen}</table></div>')
+                st.pills("Vergleichswert öffnen", list(andere.ticker), key="branche_wahl", label_visibility="collapsed",
+                         format_func=lambda t: df_s.loc[df_s.ticker == t, "name"].iloc[0],
+                         on_change=lambda: (geh("Analyse", ticker=st.session_state["branche_wahl"]) if st.session_state.get("branche_wahl") else None,
+                                            st.session_state.__setitem__("branche_wahl", None)))
+                md('<p class="small muted">Aus der Rangliste von heute. Die Note vergleicht Bewertung, Gewinne, Wachstum und Trend. '
+                   'Eine bessere Note heißt nicht automatisch bessere Aktie, aber es lohnt ein Blick.</p>')
+
         md('<p class="hinweis">Grenzen: kostenlose Daten, Faustregel-Schwellen. Banken, Versicherer und '
            'junge Wachstumsfirmen passen schlecht ins Raster. Das Tool sagt keine Kurse voraus. Keine Anlageberatung.</p>')
 
@@ -802,6 +863,27 @@ with tab_depot:
                     md(f'<table class="rank"><tr><th>Jahr</th><th class="r">Dein Depot</th><th class="r">{e(bm_name)}</th>'
                        f'<th class="r">Unterschied</th></tr>{zeilen}</table>'
                        '<p class="small muted">Zeitgewichtet, also ohne den Effekt von Ein- und Auszahlungen. Unterschied in Prozentpunkten.</p>')
+
+            # Dividenden nach Jahr und nach Wertpapier
+            divs = [b for b in R["buchungen"] if b["typ"] == "dividende"]
+            if divs:
+                with st.expander(f'Dividenden: bisher {A.fmt(sum(b["betrag"] for b in divs), nk=2)} €', icon=":material/payments:"):
+                    d1, d2 = st.columns(2)
+                    pro_jahr, pro_titel = {}, {}
+                    for b in divs:
+                        pro_jahr[b["datum"][:4]] = pro_jahr.get(b["datum"][:4], 0.0) + b["betrag"]
+                        n_, z_ = pro_titel.get(b["ticker"], (b.get("name", b["ticker"]), 0.0))
+                        pro_titel[b["ticker"]] = (n_, z_ + b["betrag"])
+                    with d1:
+                        md('<table class="rank"><tr><th>Jahr</th><th class="r">Dividenden</th></tr>' + "".join(
+                            f'<tr><td>{j}</td><td class="r">{eur(v)}</td></tr>' for j, v in sorted(pro_jahr.items(), reverse=True)) + "</table>")
+                    with d2:
+                        md('<table class="rank"><tr><th>Wertpapier</th><th class="r">Summe</th></tr>' + "".join(
+                            f'<tr><td>{e(n_)}</td><td class="r">{eur(v)}</td></tr>'
+                            for n_, v in sorted(pro_titel.values(), key=lambda x: -x[1])) + "</table>")
+                    letzte12 = sum(b["betrag"] for b in divs if b["datum"] >= f"{V.index[-1] - pd.DateOffset(years=1):%Y-%m-%d}")
+                    md(f'<p class="small muted">Letzte 12 Monate: {eur(letzte12)}, das sind {A.fmt(letzte12 / K["wert"], "pct", 2)} vom Depotwert. '
+                       'Vor Steuern, gutgeschrieben am Ex-Tag. Thesaurierende ETFs legen ihre Erträge selbst wieder an und tauchen hier nicht auf.</p>')
 
             # Positionen und Aufteilung
             st.write("")
@@ -1382,6 +1464,46 @@ with tab_hebel:
                f'<th class="r">Totalverlust</th><th class="r">Typisch</th><th class="r">Schlechtester</th><th class="r">Bester</th></tr>{zeilen}</table></div>'
                '<p class="small muted">„Typisch“ ist der Median: Die Hälfte der Kaufzeitpunkte war besser, die Hälfte schlechter. '
                'Totalverlust heißt: weniger als 0,1 % übrig.</p>')
+
+        # Knock-out-Rechner für einen konkreten Schein
+        st.write("")
+        with st.expander("Knock-out-Rechner: einen echten Schein durchrechnen", icon=":material/calculate:"):
+            md('<p class="small muted" style="margin-top:0">Die Werte findest du beim Broker oder auf der Seite des Emittenten. '
+               'Der aktuelle Kurs ist schon eingetragen, du kannst ihn ändern.</p>')
+            r1, r2, r3, r4 = st.columns(4)
+            ko_long = r1.segmented_control("Richtung", ["Long", "Short"], required=True, default="Long", key="ko_ri") == "Long"
+            ko_kurs = r2.number_input("Kurs Basiswert", min_value=0.0, value=float(round(c_alle.iloc[-1], 2)), key=f"ko_kurs_{ticker}")
+            ko_basis = r3.number_input("Basispreis", min_value=0.0, value=float(round(c_alle.iloc[-1] * (0.8 if ko_long else 1.2), 2)),
+                                       key=f"ko_basis_{ticker}_{ko_long}")
+            ko_bv = r4.number_input("Bezugsverhältnis", min_value=0.0001, value=0.1 if c_alle.iloc[-1] < 5000 else 0.01, step=0.01,
+                                    format="%.4f", key=f"ko_bv_{ticker}", help="0,1 heißt: 10 Scheine beziehen sich auf 1 Aktie bzw. 1 Indexpunkt.")
+            r5, r6, r7 = st.columns(3)
+            ko_schw = r5.number_input("Knock-out-Schwelle (0 = Basispreis)", min_value=0.0, value=0.0, key=f"ko_sw_{ticker}",
+                                      help="Bei Turbos meist gleich dem Basispreis, bei Mini-Futures etwas darüber (Long) bzw. darunter (Short).")
+            ko_preis = r6.number_input("Preis des Scheins (0 = ohne Aufgeld)", min_value=0.0, value=0.0, key=f"ko_pr_{ticker}")
+            ko_einsatz = r7.number_input("Einsatz (€)", min_value=10.0, value=1000.0, step=100.0, key="ko_einsatz")
+            KR = A.ko_rechner(ko_kurs, ko_basis, ko_bv, ko_schw or None, ko_long, ko_einsatz, ko_preis or None)
+            if KR is None:
+                st.caption("So kann der Schein nicht existieren: Bei Long muss der Kurs über Basispreis und Schwelle liegen, bei Short darunter.")
+            else:
+                md('<div class="kpis">' + "".join(
+                    f'<div class="kpi"><div class="k">{k}</div><div class="v">{v}</div><div class="u">{u}</div></div>' for k, v, u in [
+                        ("Hebel", f'{A.fmt(KR["hebel"], nk=1)}×', "jetzt, ändert sich mit dem Kurs"),
+                        ("Abstand zum Knock-out", A.fmt(KR["abstand_ko"], "pct"), f'Schwelle {A.fmt(KR["schwelle"], nk=2)}'),
+                        ("Preis je Schein", A.fmt(KR["preis"], nk=3), f'innerer Wert {A.fmt(KR["innerer_wert"], nk=3)}'),
+                        ("Stück", A.fmt(KR["stueck"], nk=0), f'für {eur(ko_einsatz, 0)}')]) + "</div>")
+                zeilen = ""
+                for z in KR["zeilen"]:
+                    hl = f' style="background:{C["grid"]}"' if z["bewegung"] == 0 else ""
+                    zeilen += (f'<tr{hl}><td class="r">{"+" if z["bewegung"] > 0 else ""}{z["bewegung"]} %</td>'
+                               f'<td class="r">{A.fmt(z["kurs"], nk=2)}</td><td class="r"><b>{eur(z["wert"], 0)}</b></td>'
+                               f'<td class="r">{eur(z["gewinn"], 0, vorzeichen=True)}</td><td class="r">{pz(z["gewinn_pct"], 0)}</td>'
+                               f'<td>{pill("Knock-out", "bad") if z["ko"] else ""}</td></tr>')
+                md(f'<div class="card" style="padding:6px 8px;overflow-x:auto"><table class="rank"><tr><th class="r">Basiswert bewegt sich</th>'
+                   f'<th class="r">Kurs</th><th class="r">Dein Schein</th><th class="r">Gewinn</th><th class="r"></th><th></th></tr>{zeilen}</table></div>'
+                   '<p class="small muted">Vereinfacht: ohne Spread, ohne Finanzierungskosten über die Zeit (der Basispreis steigt bei Long jeden Tag ein wenig), '
+                   'Aufgeld bleibt gleich. Wechselkurs nicht berücksichtigt: Liegt der Basiswert in Dollar, schwankt der Schein zusätzlich mit dem Dollar. '
+                   'Nach einem Knock-out ist das Geld hier ganz weg, oft gibt es noch einen kleinen Restwert.</p>')
 
         st.write("")
         st.markdown("### Warum 2× nicht doppelt so viel bringt")

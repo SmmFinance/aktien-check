@@ -941,6 +941,51 @@ def hebel_tabelle(c, stufen=HEBEL_STUFEN, art="faktor", zins=0.03, gebuehr=0.0):
     return pd.DataFrame(kurven), ko
 
 
+def ko_rechner(kurs, basis, bv=0.1, schwelle=None, long=True, einsatz=1000.0, schein_preis=None, bewegungen=(-20, -10, -5, -2, 0, 2, 5, 10, 20)):
+    """Knock-out-Schein (Turbo/Mini-Future) durchrechnen. Kurs, Basispreis und Schwelle in derselben Währung wie der Schein.
+    Liefert dict(innerer_wert, preis, hebel, abstand_ko, stueck, zeilen=[dict(bewegung, kurs, wert, gewinn, gewinn_pct, ko)]) oder None."""
+    if kurs <= 0 or basis <= 0 or bv <= 0:
+        return None
+    schwelle = basis if not schwelle else schwelle
+    richtung = 1 if long else -1
+    innen = (kurs - basis) * richtung * bv
+    if innen <= 0:
+        return None
+    preis = schein_preis if schein_preis and schein_preis > 0 else innen
+    ausgeknockt = (kurs <= schwelle) if long else (kurs >= schwelle)
+    if ausgeknockt:
+        return None
+    stueck = einsatz / preis
+    aufgeld = preis - innen
+    zeilen = []
+    for b in bewegungen:
+        k = kurs * (1 + b / 100)
+        ko = (k <= schwelle) if long else (k >= schwelle)
+        # nach dem Knock-out bleibt höchstens ein kleiner Restwert, hier vorsichtig 0
+        wert = 0.0 if ko else max((k - basis) * richtung * bv + aufgeld, 0.0) * stueck
+        zeilen.append(dict(bewegung=b, kurs=k, wert=wert, gewinn=wert - einsatz, gewinn_pct=wert / einsatz - 1, ko=ko))
+    return dict(innerer_wert=innen, preis=preis, hebel=kurs * bv / preis, abstand_ko=abs(1 - schwelle / kurs),
+                stueck=stueck, zeilen=zeilen, schwelle=schwelle)
+
+
+def letzte_kreuzung(c, tage=10):
+    """Hat der Schlusskurs in den letzten `tage` Handelstagen die 200-Tage-Linie gekreuzt?
+    Liefert dict(datum, nach_oben, abstand) für die jüngste Kreuzung oder None."""
+    c = c.dropna()
+    if len(c) < 200 + tage + 1:
+        return None
+    ma = c.rolling(200).mean()
+    ueber = (c >= ma)[ma.notna()]
+    wechsel = ueber.ne(ueber.shift(1))
+    wechsel.iloc[0] = False
+    tage_mit = wechsel[wechsel].index
+    tage_mit = [d for d in tage_mit if d >= ueber.index[-tage]]
+    if not tage_mit:
+        return None
+    d = tage_mit[-1]
+    return dict(datum=d, nach_oben=bool(ueber.loc[d]), abstand=float(c.iloc[-1] / ma.iloc[-1] - 1), jetzt_ueber=bool(ueber.iloc[-1]))
+
+
 def hebel_haltedauer(c, stufen, art="faktor", zins=0.03, gebuehr=0.0, tage=252, schritt=5):
     """Alle Kaufzeitpunkte (alle `schritt` Handelstage) mit fester Haltedauer `tage` durchrechnen.
     Liefert {hebel: dict(n, verlust_anteil, totalverlust_anteil, median, schlechteste, beste)} oder {} bei zu wenig Daten."""
