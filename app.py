@@ -19,16 +19,64 @@ st.set_page_config(page_title="Aktien-Check", page_icon="icon.png" if os.path.ex
                    layout="wide", initial_sidebar_state="collapsed")
 
 # ---------------------------------------------------------------- Design
-# Ruhiges dunkles Navy, Gold als einziger Akzent, viel Luft, weiche Ecken
-C = dict(bg="#0b1220", panel="#111a2b", panel2="#0e1626", fg="#ece6d8", muted="#8d96a8", line="#1f2b40", grid="#172236",
-         accent="#c9a45c", good="#5fb98c", warn="#d9aa45", bad="#e0766d", orange="#e38d50",
-         goodbg="rgba(95,185,140,.10)", warnbg="rgba(217,170,69,.10)", badbg="rgba(224,118,109,.10)",
-         orangebg="rgba(227,141,80,.10)", mutedbg="rgba(141,150,168,.10)", gold="#c9a45c", dax="#c9cfdb", mdax="#7f9bd6")
+# Fünf Farbdesigns. Gewählt wird oben rechts („Design“), gespeichert in berichte/einstellungen.json.
+DESIGNS = {
+    "navy": dict(name="Navy & Gold (bisher)", hell=False, bg="#0b1220", panel="#111a2b", panel2="#0e1626", fg="#ece6d8", muted="#8d96a8",
+                 line="#1f2b40", grid="#172236", gold="#c9a45c", good="#5fb98c", warn="#d9aa45", bad="#e0766d", orange="#e38d50",
+                 dax="#c9cfdb", mdax="#7f9bd6", lila="#b48ad6"),
+    "hell": dict(name="Hell & Klar", hell=True, bg="#f6f4ef", panel="#ffffff", panel2="#fbfaf7", fg="#1d2433", muted="#6b7280",
+                 line="#e3ded3", grid="#efebe3", gold="#a9782a", good="#1f8a5b", warn="#b7791f", bad="#c2413a", orange="#c8641f",
+                 dax="#4b5563", mdax="#3d63b8", lila="#7c4dbe"),
+    "graphit": dict(name="Graphit & Mint", hell=False, bg="#0f1112", panel="#17191b", panel2="#131516", fg="#e8eaea", muted="#8a9094",
+                    line="#26292c", grid="#1d2022", gold="#3ddc97", good="#3ddc97", warn="#f5b942", bad="#f2665e", orange="#f28c45",
+                    dax="#d1d5db", mdax="#60a5fa", lila="#c084fc"),
+    "tiefsee": dict(name="Tiefsee & Türkis", hell=False, bg="#06181d", panel="#0b242a", panel2="#091f24", fg="#e6f2f1", muted="#86a3a6",
+                    line="#16363d", grid="#102c32", gold="#2dd4bf", good="#4ade80", warn="#fbbf24", bad="#fb7185", orange="#fb923c",
+                    dax="#cbd5e1", mdax="#a78bfa", lila="#f0abfc"),
+    "bordeaux": dict(name="Bordeaux & Creme", hell=False, bg="#1a1012", panel="#25171a", panel2="#201416", fg="#f3e9dc", muted="#a8958f",
+                     line="#3a262a", grid="#2e1e21", gold="#d9a86c", good="#86c08a", warn="#e9c46a", bad="#ef7a5c", orange="#e8945a",
+                     dax="#e6dccf", mdax="#8fb3d9", lila="#c9a0dc"),
+}
+EINSTELLUNGEN = os.path.join(A.REPORT_DIR, "einstellungen.json")
+
+
+def einstellungen():
+    try:
+        with open(EINSTELLUNGEN, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def einstellung_setzen(**werte):
+    d = einstellungen()
+    d.update(werte)
+    os.makedirs(A.REPORT_DIR, exist_ok=True)
+    with open(EINSTELLUNGEN, "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False, indent=1)
+
+
+def _rgba(h, a):
+    h = h.lstrip("#")
+    return f"rgba({int(h[0:2], 16)},{int(h[2:4], 16)},{int(h[4:6], 16)},{a})"
+
+
+DESIGN = st.session_state.get("design") or einstellungen().get("design") or "navy"
+if DESIGN not in DESIGNS:
+    DESIGN = "navy"
+_D = DESIGNS[DESIGN]
+C = {k: v for k, v in _D.items() if k not in ("name", "hell")}
+C.update(accent=_D["gold"], goodbg=_rgba(_D["good"], .12 if _D["hell"] else .10), warnbg=_rgba(_D["warn"], .12 if _D["hell"] else .10),
+         badbg=_rgba(_D["bad"], .12 if _D["hell"] else .10), orangebg=_rgba(_D["orange"], .12 if _D["hell"] else .10),
+         mutedbg=_rgba(_D["muted"], .10), goldfill=_rgba(_D["gold"], .07), goldbg=_rgba(_D["gold"], .12))
+MUSTERDEPOT_DATEI = os.path.join(A.REPORT_DIR, "musterdepot.json")
+ECHT = (st.session_state.get("depot_quelle") or einstellungen().get("depot_quelle") or "Musterdepot") == "Echtes Depot"
+A.DEPOT_DATEI = A.ECHTES_DEPOT_DATEI if ECHT else MUSTERDEPOT_DATEI
 URTEIL = {"KAUFKANDIDAT": ("good", "Kaufkandidat"), "BEOBACHTEN": ("warn", "Beobachten"), "FINGER WEG": ("bad", "Finger weg"),
           "ZU WENIG DATEN": ("muted", "Zu wenig Daten"), "WARTEN AUF TREND": ("orange", "Warten auf Trend")}
 AMPEL = {"GRÜN": "good", "GELB": "warn", "ROT": "bad"}
 PHASE = {"MDAX": C["mdax"], "GOLD": C["gold"], "DAX": C["dax"]}
-HEBEL_FARBEN = {1: "#c9cfdb", 2: "#c9a45c", 3: "#e38d50", 5: "#e0766d", 10: "#b48ad6"}
+HEBEL_FARBEN = {1: C["dax"], 2: C["gold"], 3: C["orange"], 5: C["bad"], 10: C["lila"]}
 FONT = "Jost, system-ui, sans-serif"
 SERIF = "'Cormorant Garamond', Georgia, serif"
 MONO = "'IBM Plex Mono', ui-monospace, monospace"
@@ -100,6 +148,44 @@ div[data-testid="stTextInput"] input {{ font-size: 1rem; }}
 .treffer {{ padding: 10px 2px; border-bottom: 1px solid {C['grid']}; }}
 .hinweis {{ font-size: .86rem; color: {C['muted']}; margin-top: 1rem; }}
 .big {{ font-size: 2.6rem; font-weight: 400; line-height: 1.05; font-variant-numeric: tabular-nums; }}
+.stApp, .stApp p, .stApp li, .stApp label, .stApp span, .stApp td, .stApp th, .stApp div[data-testid="stMarkdownContainer"] {{ color: {C['fg']}; }}
+.stApp .muted, .stApp .muted * {{ color: {C['muted']} !important; }}
+.stApp [data-testid="stCaptionContainer"], .stApp [data-testid="stCaptionContainer"] * {{ color: {C['muted']} !important; }}
+.stApp [data-testid="stTextInputRootElement"], .stApp [data-testid="stTextInputRootElement"] > div, .stApp [data-baseweb="input"] > div, .stApp [data-baseweb="input"], .stApp [data-baseweb="base-input"], .stApp [data-baseweb="select"] > div, .stApp textarea,
+.stApp [data-testid="stNumberInputContainer"], .stApp [data-testid="stDateInputField"] {{ background: {C['panel']} !important; border-color: {C['line']} !important; color: {C['fg']} !important; }}
+.stApp input, .stApp textarea, .stApp [data-baseweb="select"] * {{ color: {C['fg']} !important; -webkit-text-fill-color: {C['fg']}; }}
+.stApp input::placeholder {{ color: {C['muted']} !important; -webkit-text-fill-color: {C['muted']}; }}
+.stApp [data-testid="stNumberInput"] button {{ background: {C['panel2']} !important; color: {C['fg']} !important; border-color: {C['line']} !important; }}
+[data-baseweb="popover"] ul, [data-baseweb="popover"] li, [data-baseweb="menu"], [data-baseweb="popover"] [role="listbox"] {{ background: {C['panel']} !important; color: {C['fg']} !important; }}
+[data-baseweb="popover"] li:hover, [data-baseweb="popover"] li[aria-selected="true"] {{ background: {C['grid']} !important; }}
+.stApp [data-testid="stSelectbox"] [role="group"], .stApp [data-testid="stMultiSelect"] [role="group"], .stApp .react-aria-ComboBox [role="group"] {{ background: {C['panel']} !important; border-color: {C['line']} !important; }}
+.stApp [data-testid="stSelectbox"] button, .stApp .react-aria-ComboBox button {{ color: {C['muted']} !important; }}
+.react-aria-Popover, [role="listbox"], .react-aria-ListBox {{ background: {C['panel']} !important; color: {C['fg']} !important; border-color: {C['line']} !important; }}
+[role="listbox"] [role="option"], [role="listbox"] [role="option"] * {{ color: {C['fg']} !important; }}
+[role="listbox"] [role="option"][data-focused], [role="listbox"] [role="option"]:hover, [role="listbox"] [role="option"][aria-selected="true"] {{ background: {C['grid']} !important; }}
+[role="listbox"] header, [role="listbox"] [role="presentation"] {{ color: {C['muted']} !important; background: {C['panel']} !important; }}
+[data-baseweb="popover"] li * {{ color: {C['fg']} !important; }}
+[data-testid="stPopoverBody"] {{ background: {C['panel']} !important; color: {C['fg']}; border: 1px solid {C['line']}; }}
+.stApp .stButton button[kind="secondary"], .stApp .stDownloadButton button, .stApp [data-testid="stPopover"] button,
+.stApp .stFormSubmitButton button[kind="secondaryFormSubmit"] {{ background: {C['panel']}; border: 1px solid {C['line']}; color: {C['fg']}; }}
+.stApp .stButton button[kind="secondary"]:hover, .stApp .stDownloadButton button:hover {{ border-color: {C['gold']}; color: {C['gold']}; }}
+.stApp .stButton button[kind="secondary"] p, .stApp .stDownloadButton button p {{ color: inherit; }}
+.stApp [data-testid="stButtonGroup"] button {{ background: {C['panel']}; border-color: {C['line']}; color: {C['muted']}; }}
+.stApp [data-testid="stButtonGroup"] button[aria-checked="true"], .stApp [data-testid="stButtonGroup"] button[kind$="Active"] {{ background: {C['goldbg']}; border-color: {C['gold']}; color: {C['gold']}; }}
+.stApp [data-testid="stButtonGroup"] button p {{ color: inherit; }}
+.stApp [data-testid="stSlider"] [role="slider"], .stApp [data-testid="stSlider"] div[style*="translate"] > div:first-child {{ background: {C['gold']}; }}
+.stApp [data-testid="stExpander"] summary, .stApp [data-testid="stExpander"] summary * {{ color: {C['fg']}; }}
+.stApp [data-testid="stExpander"] details {{ border-color: {C['line']}; }}
+.stApp [data-testid="stAlert"] {{ background: {C['panel2']}; color: {C['fg']}; }}
+.stApp [data-testid="stCheckbox"] span, .stApp [data-testid="stRadio"] span {{ border-color: {C['muted']}; }}
+.stApp [data-testid="stToggle"] label > div:first-child {{ background: {C['line']}; }}
+.stApp [data-testid="stFileUploaderDropzone"] {{ background: {C['panel']}; border: 1px dashed {C['line']}; }}
+.stApp [data-testid="stTabs"] [role="tab"] p {{ color: {C['muted']}; }}
+.stApp [data-testid="stTabs"] [role="tab"][aria-selected="true"] p {{ color: {C['gold']}; }}
+.stApp [data-testid="stSpinner"] * {{ color: {C['muted']}; }}
+.stApp code {{ background: {C['panel2']}; color: {C['fg']}; }}
+[data-testid="stPopoverBody"] p, [data-testid="stPopoverBody"] label, [data-testid="stPopoverBody"] span {{ color: {C['fg']}; }}
+[data-testid="stPopoverBody"] [data-testid="stCaptionContainer"] * {{ color: {C['muted']} !important; }}
 @media (max-width: 800px) {{ .kpis {{ grid-template-columns: repeat(2, minmax(0,1fr)); }} .bar {{ grid-template-columns: 120px minmax(0,1fr) 36px; }} .big {{ font-size: 2rem; }} }}
 </style>
 """, unsafe_allow_html=True)
@@ -149,9 +235,9 @@ def chart_stil(fig, hoehe):
     fig.update_layout(height=hoehe, margin=dict(l=4, r=4, t=8, b=4), paper_bgcolor="rgba(0,0,0,0)",
                       plot_bgcolor="rgba(0,0,0,0)", font=dict(family=FONT, color=C["muted"], size=12),
                       hovermode="x unified", hoverlabel=dict(font_family=FONT, bgcolor=C["panel"], bordercolor=C["line"], font_color=C["fg"]),
-                      legend=dict(orientation="h", y=1.08, x=0, bgcolor="rgba(0,0,0,0)"), separators=",.")
-    fig.update_xaxes(showgrid=False, linecolor=C["line"])
-    fig.update_yaxes(gridcolor=C["grid"], zeroline=False)
+                      legend=dict(orientation="h", y=1.08, x=0, bgcolor="rgba(0,0,0,0)", font_color=C["muted"]), separators=",.")
+    fig.update_xaxes(showgrid=False, linecolor=C["line"], tickfont_color=C["muted"])
+    fig.update_yaxes(gridcolor=C["grid"], zeroline=False, tickfont_color=C["muted"])
     return fig
 
 
@@ -159,7 +245,10 @@ def linie(fig):
     """Beim Darüberfahren: senkrechte Linie über den ganzen Chart und das genaue Datum."""
     fig.update_xaxes(showspikes=True, spikemode="across", spikesnap="cursor", spikethickness=1, spikedash="solid",
                      spikecolor=C["muted"], hoverformat="%d.%m.%Y")
-    fig.update_layout(hovermode="x unified", spikedistance=-1, hoverdistance=-1, separators=",.")
+    fig.update_layout(hovermode="x unified", spikedistance=-1, hoverdistance=-1, separators=",.",
+                      font_color=C["muted"], legend_font_color=C["muted"])
+    fig.update_xaxes(tickfont_color=C["muted"], title_font_color=C["muted"])
+    fig.update_yaxes(tickfont_color=C["muted"], title_font_color=C["muted"])
     return fig
 
 
@@ -383,6 +472,26 @@ def lade_steuer_verkauf(depot_json, ticker, stueck, kurs):
     return A.steuer_verkauf_vorab(d, lade_depot(depot_json), ticker, stueck, kurs)
 
 
+@st.cache_data(ttl=6 * 3600, show_spinner=False)
+def lade_termine(werte):
+    return A.terminkalender(list(werte), tage_zurueck=7, tage_vor=120)
+
+
+@st.cache_data(ttl=24 * 3600, show_spinner=False)
+def lade_ueberschneidung(t1, t2):
+    return A.etf_ueberschneidung(t1, t2)
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def lade_wochenbericht(depot_json, merk_json):
+    return A.wochenbericht(json.loads(depot_json) if depot_json else None, json.loads(merk_json))
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def lade_notenverlauf(ticker, _stand):
+    return A.notenverlauf(ticker)
+
+
 MERKLISTE = os.path.join(A.REPORT_DIR, "merkliste.json")
 
 
@@ -428,6 +537,15 @@ markt = df_s.ampel.mode().iloc[0] if df_s is not None and len(df_s) else None
 md(f'<div class="topbar"><div class="marke">Aktien <span>Check</span></div>'
    f'<div style="display:flex;gap:14px;align-items:center"><span class="muted small">{dt.date.today():%d.%m.%Y}</span>'
    f'{pill("Markt-Ampel " + markt.lower(), AMPEL[markt]) if markt else ""}</div></div>')
+_dw = st.columns([6, 1.3])[1]
+with _dw.popover("Design", icon=":material/palette:", width="stretch"):
+    _wahl = st.radio("Farbdesign", list(DESIGNS), index=list(DESIGNS).index(DESIGN), format_func=lambda k: DESIGNS[k]["name"],
+                     key="design_wahl", label_visibility="collapsed")
+    if _wahl != DESIGN:
+        st.session_state["design"] = _wahl
+        einstellung_setzen(design=_wahl)
+        st.rerun()
+    st.caption("Wird auf diesem Rechner gespeichert.")
 band = lade_laufband()
 if band:
     teile_ = "".join(f'<span class="it">{e(b["name"])} &nbsp;<span class="muted">{A.fmt(b["kurs"], nk=4 if b["kurs"] < 10 else 2)}</span>'
@@ -435,9 +553,9 @@ if band:
                      f'{"+" if b["veraenderung"] >= 0 else "−"}{abs(b["veraenderung"]) * 100:.2f} %</span></span>' for b in band)
     md(f'<div class="band"><div class="lauf">{teile_}{teile_}</div></div>')
 
-SEITEN = ["Entdecken", "Analyse", "Musterdepot", "Labor", "Hebelchinese", "ETF-Hamster", "So funktioniert's"]
-ICONS = [":material/explore:", ":material/query_stats:", ":material/account_balance_wallet:", ":material/science:",
-         ":material/trending_up:", ":material/event_repeat:", ":material/help:"]
+SEITEN = ["Entdecken", "Analyse", "Vergleich", "Musterdepot", "Termine & Bericht", "Labor", "Hebelchinese", "ETF-Hamster", "So funktioniert's"]
+ICONS = [":material/explore:", ":material/query_stats:", ":material/compare_arrows:", ":material/account_balance_wallet:",
+         ":material/event_note:", ":material/science:", ":material/trending_up:", ":material/event_repeat:", ":material/help:"]
 LABEL = {s: f"{i} {s}" for s, i in zip(SEITEN, ICONS)}
 if st.session_state.get("_springe"):
     st.session_state["seite"] = LABEL[st.session_state.pop("_springe")]
@@ -445,7 +563,7 @@ try:
     tabs = st.tabs(list(LABEL.values()), key="seite", on_change="rerun")
 except TypeError:   # ältere Streamlit-Version: Seiten ohne Sprungfunktion
     tabs = st.tabs(list(LABEL.values()))
-tab_vorschlag, tab_analyse, tab_depot, tab_labor, tab_hebel, tab_hamster, tab_info = tabs
+tab_vorschlag, tab_analyse, tab_vergleich, tab_depot, tab_woche, tab_labor, tab_hebel, tab_hamster, tab_info = tabs
 frei = st.session_state["frei"]
 
 
@@ -654,7 +772,9 @@ with tab_analyse:
            f'<div class="eyebrow" style="color:{C[farbe]}">Ergebnis</div><div class="titel" style="color:{C[farbe]}">{label}</div>'
            f'<div style="margin-top:6px">{e(r["erkl"])} {e(r["timing"])}</div></div>')
         st.write("")
-        x1, x2, x3, _ = st.columns([1, 1, 1, 1])
+        x1, x2, x3, x4 = st.columns([1, 1, 1, 1])
+        x4.button("Vergleichen", icon=":material/compare_arrows:", width="stretch", on_click=geh, args=("Vergleich",),
+                  kwargs=dict(vgl_neu=(r["ticker"], r["name"])))
         gemerkt = any(x["ticker"] == r["ticker"] for x in merkliste())
         x3.button("Von der Merkliste" if gemerkt else "Auf die Merkliste", icon=":material/star:" if gemerkt else ":material/star_border:",
                   width="stretch", on_click=merkliste_umschalten, args=(r["ticker"], r["name"]))
@@ -683,6 +803,34 @@ with tab_analyse:
         if dtext:
             df_ = "good" if "reicht für" in dtext else "warn"
             md(f'<div class="signal" style="margin-top:10px;background:{C[df_ + "bg"]};border-color:{C[df_]}55">{e(dtext)}</div>')
+
+        # Notenverlauf aus den täglichen Ranglisten
+        nv = lade_notenverlauf(r["ticker"], stand_s)
+        if len(nv) >= 2:
+            st.write("")
+            st.markdown("### Notenverlauf")
+            fig_n = go.Figure()
+            fig_n.add_hrect(y0=A.SCHWELLE_KAUF, y1=100, fillcolor=C["good"], opacity=.06, line_width=0)
+            fig_n.add_hrect(y0=0, y1=A.SCHWELLE_BEOBACHTEN, fillcolor=C["bad"], opacity=.06, line_width=0)
+            fig_n.add_trace(go.Scatter(x=nv.datum, y=nv.note, name="Note", mode="lines+markers", line=dict(color=C["gold"], width=2.2),
+                                       marker=dict(size=7, color=[C[URTEIL[u][0]] for u in nv.urteil], line=dict(color=C["bg"], width=1)),
+                                       customdata=[URTEIL[u][1] for u in nv.urteil], hovertemplate="Note %{y:.0f} · %{customdata}<extra></extra>"))
+            fig_n.add_trace(go.Scatter(x=nv.datum, y=nv.kurs, name="Kurs", yaxis="y2", line=dict(color=C["muted"], width=1.2, dash="dot"),
+                                       hovertemplate="Kurs %{y:,.2f}<extra></extra>"))
+            lo_ = max(0, min(float(nv.note.min()) - 8, A.SCHWELLE_BEOBACHTEN - 5))
+            hi_ = min(100, max(float(nv.note.max()) + 8, A.SCHWELLE_KAUF + 5))
+            fig_n.update_layout(yaxis=dict(range=[lo_, hi_], title=None), yaxis2=dict(overlaying="y", side="right", showgrid=False,
+                                                                                         tickfont_color=C["muted"]))
+            fig_n = linie(chart_stil(fig_n, 260))
+            fig_n.update_xaxes(tickformat="%d.%m.")
+            st.plotly_chart(fig_n, width="stretch", config=CHART_CFG)
+            md(f'<p style="margin:0">{e(A.notenverlauf_text(nv))}</p>'
+               f'<p class="small muted" style="margin:4px 0 0">Aus den täglichen Ranglisten seit {nv.datum.iloc[0]:%d.%m.%Y}. '
+               f'Grün hinterlegt: ab {A.SCHWELLE_KAUF} Kaufkandidat, rot: unter {A.SCHWELLE_BEOBACHTEN} Finger weg. '
+               'Ältere Tage sind mit den heutigen Gewichten neu gerechnet, damit sie vergleichbar sind.</p>')
+        elif not r["ist_etf"]:
+            md('<p class="small muted" style="margin-top:10px">Notenverlauf: Dieser Wert ist nicht in der täglichen Rangliste, '
+               'darum gibt es noch keinen Verlauf. Setz ihn auf die Merkliste, dann siehst du ihn wenigstens in den Signalen.</p>')
 
         sb_ = r.get("steckbrief") or []
         if sb_:
@@ -724,7 +872,7 @@ with tab_analyse:
             else:
                 ma = c.rolling(200).mean()
                 fig.add_trace(go.Scatter(x=c.index[-tage:], y=c[-tage:], name="Kurs", line=dict(color=C["gold"], width=2),
-                                         fill="tozeroy", fillcolor="rgba(201,164,92,0.06)",
+                                         fill="tozeroy", fillcolor=C["goldfill"],
                                          hovertemplate="Kurs: %{y:,.2f}<extra></extra>"))
                 fig.add_trace(go.Scatter(x=ma.index[-tage:], y=ma[-tage:], name="200-Tage-Linie",
                                          line=dict(color=C["muted"], width=1.4, dash="dot"), hovertemplate="200-Tage-Linie: %{y:,.2f}<extra></extra>"))
@@ -764,7 +912,7 @@ with tab_analyse:
                         ("Einmal am Anfang", eur(ein * float(ke.iloc[-1]) / float(ke.iloc[0]), 0), "gleiche Summe am ersten Tag")]) + "</div>")
                 fig_sp = go.Figure()
                 fig_sp.add_trace(go.Scatter(x=wert_sp.index, y=wert_sp, name="Wert", line=dict(color=C["gold"], width=2),
-                                            fill="tozeroy", fillcolor="rgba(201,164,92,0.06)", hovertemplate="Wert: %{y:,.0f} €<extra></extra>"))
+                                            fill="tozeroy", fillcolor=C["goldfill"], hovertemplate="Wert: %{y:,.0f} €<extra></extra>"))
                 fig_sp.add_trace(go.Scatter(x=eingezahlt.index, y=eingezahlt, name="Eingezahlt", line=dict(color=C["muted"], width=1.3, dash="dot"),
                                             hovertemplate="Eingezahlt: %{y:,.0f} €<extra></extra>"))
                 fig_sp.update_yaxes(ticksuffix=" €")
@@ -991,12 +1139,300 @@ def steuer_bereich(depot, R):
        '„Ein-/Auszahlung & Einstellungen“ ein. Keine Steuerberatung.</p>')
 
 
+with tab_vergleich:
+    kopf("Nebeneinander", 'Direkt<span class="gold">vergleich</span>',
+         "Bis zu vier Aktien oder ETFs nebeneinander: Note, wichtige Kennzahlen und der Kursverlauf auf einen Blick. "
+         "Bei zwei ETFs siehst du außerdem, wie stark sie sich überschneiden.")
+    st.session_state.setdefault("vgl_liste", [["SAP.DE", "SAP"], ["SIE.DE", "Siemens"]])
+    neu_ = st.session_state.pop("vgl_neu", None)
+    if neu_ and neu_[0] not in [x[0] for x in st.session_state["vgl_liste"]]:
+        st.session_state["vgl_liste"] = (st.session_state["vgl_liste"] + [list(neu_)])[-4:]
+    liste_v = st.session_state["vgl_liste"]
+
+    def _vgl_weg(t_):
+        st.session_state["vgl_liste"] = [x for x in st.session_state["vgl_liste"] if x[0] != t_]
+
+    def _vgl_hinzu(t_, n_):
+        if t_ not in [x[0] for x in st.session_state["vgl_liste"]]:
+            st.session_state["vgl_liste"] = (st.session_state["vgl_liste"] + [[t_, n_]])[-4:]
+        st.session_state["suche_vgl"] = ""
+
+    s_l, s_r = st.columns([3, 1.2])
+    with s_l:
+        treffer_v, _ = suchfeld("suche_vgl", "Wert dazunehmen: Name, WKN, ISIN, z. B. Allianz oder MSCI World")
+    with s_r.popover("Aus Merkliste oder Depot", icon=":material/playlist_add:", width="stretch"):
+        quellen_ = [(x["ticker"], x.get("name") or x["ticker"]) for x in merkliste()]
+        try:
+            dep_v = A.depot_laden()
+            if dep_v:
+                quellen_ += [(p_["ticker"], p_["name"]) for p_ in lade_depot(json.dumps(dep_v, sort_keys=True))["positionen"]]
+        except Exception:
+            pass
+        gesehen_ = set()
+        for t_, n_ in quellen_:
+            if t_ in gesehen_:
+                continue
+            gesehen_.add(t_)
+            st.button(n_, key=f"vglq_{t_}", on_click=_vgl_hinzu, args=(t_, n_), width="stretch",
+                      disabled=len(liste_v) >= 4 or t_ in [x[0] for x in liste_v])
+    if treffer_v is not None:
+        if not treffer_v:
+            st.caption("Nichts gefunden.")
+        for i, t in enumerate(treffer_v[:6]):
+            a_, b_ = st.columns([5, 1], vertical_alignment="center")
+            a_.markdown(f'<div class="treffer"><b>{e(t["name"])}</b> &nbsp;<span class="mono small muted">{e(t["symbol"])}</span><br>'
+                        f'<span class="small muted">{e(t["art"])} · {e(t["boerse"])}</span></div>', unsafe_allow_html=True)
+            b_.button("Dazunehmen", key=f"vgl_{i}_{t['symbol']}", width="stretch", on_click=_vgl_hinzu, args=(t["symbol"], kurzname(t["name"])),
+                      disabled=len(liste_v) >= 4)
+        if len(liste_v) >= 4:
+            st.caption("Es sind schon vier Werte im Vergleich. Nimm erst einen heraus.")
+
+    if liste_v:
+        sp_v = st.columns(4)
+        for i, (t_, n_) in enumerate(liste_v):
+            sp_v[i].button(f"{n_}", key=f"vglx_{t_}", icon=":material/close:", on_click=_vgl_weg, args=(t_,), width="stretch",
+                           help="Aus dem Vergleich nehmen")
+    if len(liste_v) < 2:
+        st.info("Nimm mindestens zwei Werte dazu, über die Suche oder aus Merkliste und Depot.")
+    else:
+        daten_v = []
+        with st.spinner("Hole Daten für den Vergleich …"):
+            for t_, n_ in liste_v:
+                try:
+                    daten_v.append(lade_analyse(t_, None))
+                except Exception as err:
+                    st.warning(f"{n_}: {err}")
+        if len(daten_v) >= 2:
+            FARBEN_V = [C["gold"], C["mdax"], C["good"], C["lila"]]
+            n_sp = len(daten_v)
+
+            def _art(r_):
+                return ("Index" if r_.get("ist_index") else {"thema": "Themen-ETF", "klassisch": "Klassischer ETF"}.get(r_.get("etf_typ"), "ETF")) \
+                    if r_["ist_etf"] else "Aktie"
+
+            def _bester(werte, hoch=True):
+                ok = [w for w in werte if w is not None and not (isinstance(w, float) and np.isnan(w))]
+                if len(ok) < 2:
+                    return None
+                return max(ok) if hoch else min(ok)
+
+            kopfz = "".join(f'<th class="r" style="color:{FARBEN_V[i]}">{e(kurzname(r_["name"]))}<br>'
+                            f'<span class="mono small muted">{e(r_["ticker"])}</span></th>' for i, r_ in enumerate(daten_v))
+            zeilen_v = []
+
+            def zeile(titel, werte, fmt_, hoch=True, hilfe=""):
+                b_ = _bester(werte, hoch) if hoch is not None else None
+                zellen = "".join(f'<td class="r"' + (f' style="color:{C["gold"]};font-weight:500"' if b_ is not None and w == b_ else "") +
+                                 f'>{fmt_(w)}</td>' for w in werte)
+                zeilen_v.append(f'<tr><td>{e(titel)}' + (f'<br><span class="small muted">{e(hilfe)}</span>' if hilfe else "") + f'</td>{zellen}</tr>')
+
+            def _pc(x):
+                return "–" if x is None or (isinstance(x, float) and np.isnan(x)) else A.fmt(x, "pct")
+            zeilen_v.append('<tr><td colspan="9" class="eyebrow" style="padding-top:14px">Überblick</td></tr>')
+            zeile("Art", [_art(r_) for r_ in daten_v], e, None)
+            zeile("Ergebnis", [r_["urteil"] for r_ in daten_v], lambda u: pill(URTEIL[u][1], URTEIL[u][0]), None)
+            zeile("Note aus den Kennzahlen", [round(r_["k_score"]) for r_ in daten_v], lambda x: f"{x:.0f}")
+            zeile("Abstand zur 200-Tage-Linie", [(r_["p"] or {}).get("abstand_200t") for r_ in daten_v], pz)
+            zeilen_v.append('<tr><td colspan="9" class="eyebrow" style="padding-top:14px">Kurs und Risiko</td></tr>')
+            zeile("Rendite 12 Monate", [(r_["p"] or {}).get("rend_1j") for r_ in daten_v], pz)
+            zeile("Schwankung p.a.", [(r_["p"] or {}).get("vola") for r_ in daten_v], _pc, False, "kleiner ist ruhiger")
+            zeile("Größter Verlust (3 J.)", [(r_["p"] or {}).get("max_dd_3j") for r_ in daten_v], pz)
+            zeile("Abstand zum 1-J.-Hoch", [(r_["p"] or {}).get("vom_hoch") for r_ in daten_v], pz)
+            gruppen_v = list(dict.fromkeys(g for r_ in daten_v for g in r_["k_teil"]))
+            zeilen_v.append('<tr><td colspan="9" class="eyebrow" style="padding-top:14px">Teilnoten (0 bis 100)</td></tr>')
+            for g in gruppen_v:
+                zeile(g, [r_["k_teil"].get(g) for r_ in daten_v], lambda x: "–" if x is None else f"{x:.0f}")
+            # Ausgewählte Rohwerte aus dem Steckbrief (nur Zeilen, die mindestens zwei Werte haben)
+            sb_werte = {}
+            for i, r_ in enumerate(daten_v):
+                for bereich, zz in (r_.get("steckbrief") or []):
+                    for k_, v_, _h in zz:
+                        sb_werte.setdefault((bereich, k_), [None] * n_sp)[i] = v_
+            sb_zeilen = [(b_, k_, w) for (b_, k_), w in sb_werte.items() if sum(1 for x in w if x not in (None, "–")) >= 2]
+            md(f'<div class="card" style="padding:6px 8px;overflow-x:auto;margin-top:12px"><table class="rank"><tr><th></th>{kopfz}</tr>'
+               + "".join(zeilen_v) + "</table></div>")
+            md('<p class="small muted" style="margin-top:6px">Gold markiert den besten Wert in der Zeile. '
+               'Aktien und ETFs haben unterschiedliche Teilnoten, darum stehen bei manchen Zeilen Striche.</p>')
+            if sb_zeilen:
+                with st.expander("Alle Kennzahlen nebeneinander", icon=":material/table_rows:"):
+                    alt_b = None
+                    zz_ = []
+                    for b_, k_, w in sb_zeilen:
+                        if b_ != alt_b:
+                            zz_.append(f'<tr><td colspan="9" class="eyebrow" style="padding-top:14px">{e(b_)}</td></tr>')
+                            alt_b = b_
+                        zz_.append(f'<tr><td>{e(k_)}</td>' + "".join(f'<td class="r">{e(x if x is not None else "–")}</td>' for x in w) + "</tr>")
+                    md(f'<div style="overflow-x:auto"><table class="rank"><tr><th></th>{kopfz}</tr>' + "".join(zz_) + "</table></div>")
+
+            st.write("")
+            k1_, k2_ = st.columns([2, 1.3], vertical_alignment="bottom")
+            k1_.markdown("### Kursverlauf im Vergleich")
+            zr_v = k2_.segmented_control("Zeitraum", ["3 M.", "1 J.", "3 J.", "5 J."], required=True, default="1 J.", key="vgl_zr",
+                                         label_visibility="collapsed") or "1 J."
+            tage_v = {"3 M.": 63, "1 J.": 252, "3 J.": 756, "5 J.": 1260}[zr_v]
+            fig_v = go.Figure()
+            start_v = max(pd.to_datetime(r_["kurse"].index[-min(tage_v, len(r_["kurse"]))]).tz_localize(None).normalize()
+                          for r_ in daten_v if len(r_["kurse"]))
+            for i, r_ in enumerate(daten_v):
+                c_ = r_["kurse"].copy()
+                if not len(c_):
+                    continue
+                c_.index = pd.to_datetime(c_.index).tz_localize(None).normalize()
+                c_ = c_[c_.index >= start_v]
+                if len(c_) < 2:
+                    continue
+                y = (c_ / c_.iloc[0] - 1) * 100
+                nm = kurzname(r_["name"])
+                fig_v.add_trace(go.Scatter(x=y.index, y=y, name=nm, line=dict(color=FARBEN_V[i], width=2),
+                                           hovertemplate=nm.replace("%", "%%") + ": %{y:+.1f} %<extra></extra>"))
+            fig_v.update_yaxes(ticksuffix=" %")
+            st.plotly_chart(linie(chart_stil(fig_v, 360)), width="stretch", config=CHART_CFG)
+            md(f'<p class="small muted">Alle starten am {start_v:%d.%m.%Y} bei 0 %, jeweils in ihrer Handelswährung, ohne Dividenden.</p>')
+
+            # ETF-Überschneidung
+            etfs_v = [r_ for r_ in daten_v if r_["ist_etf"] and not r_.get("ist_index")]
+            st.write("")
+            st.markdown("### ETF-Überschneidung")
+            if len(etfs_v) < 2:
+                md('<p class="muted">Nimm zwei ETFs in den Vergleich, z. B. MSCI World und Nasdaq 100. Dann siehst du hier, '
+                   'wie viele der größten Positionen und welche Branchen beide gemeinsam haben.</p>')
+            else:
+                paare = [(a, b) for i_, a in enumerate(etfs_v) for b in etfs_v[i_ + 1:]]
+                paar = paare[0]
+                if len(paare) > 1:
+                    paar = st.selectbox("Welche zwei?", paare, format_func=lambda pb: f"{kurzname(pb[0]['name'])} und {kurzname(pb[1]['name'])}",
+                                        key="vgl_paar")
+                a_r, b_r = paar
+                with st.spinner("Hole die Zusammensetzung der ETFs …"):
+                    U = lade_ueberschneidung(a_r["ticker"], b_r["ticker"])
+                if not U:
+                    st.info("Yahoo liefert für mindestens einen der beiden ETFs keine Zusammensetzung.")
+                else:
+                    na_, nb_ = kurzname(a_r["name"]), kurzname(b_r["name"])
+                    f_u = "bad" if U["branchen_gleich"] >= .85 and U["anzahl_gemeinsam"] >= 7 else "warn" if U["anzahl_gemeinsam"] >= 2 or U["branchen_gleich"] >= .7 else "good"
+                    md('<div class="kpis">' + "".join(
+                        f'<div class="kpi"><div class="k">{k}</div><div class="v"{st_}>{v}</div><div class="u">{u}</div></div>' for k, v, u, st_ in [
+                            ("Gemeinsame Top-10-Positionen", f'{U["anzahl_gemeinsam"]} von 10', "die zehn größten je ETF", f' style="color:{C[f_u]}"'),
+                            ("Gleiches Gewicht in Top 10", A.fmt(U["top_gleich"], "pct"), "Summe der kleineren Anteile", ""),
+                            ("Branchen-Übereinstimmung", A.fmt(U["branchen_gleich"], "pct"), "100 % = gleiche Branchenmischung", ""),
+                            ("Top 10 machen aus", f'{A.fmt(U["top_a"], "pct")} / {A.fmt(U["top_b"], "pct")}', f"{na_} / {nb_}", "")]) + "</div>")
+                    md(f'<div class="signal" style="margin-top:10px;background:{C[f_u + "bg"]};border-color:{C[f_u]}55">{e(U["urteil"])}</div>')
+                    u1, u2 = st.columns([1, 1.1])
+                    with u1:
+                        zl = "".join(f'<tr><td>{e(x["name"])}</td><td class="r">{A.fmt(x["a"], "pct")}</td><td class="r">{A.fmt(x["b"], "pct")}</td></tr>'
+                                     for x in U["gemeinsam"]) or '<tr><td colspan="3" class="muted">Keine gemeinsamen Top-10-Positionen</td></tr>'
+                        nur = ", ".join(x["name"] for x in U["nur_a"][:5])
+                        nur2 = ", ".join(x["name"] for x in U["nur_b"][:5])
+                        md(f'<div class="card" style="padding:6px 8px"><table class="rank"><tr><th>In beiden Top 10</th><th class="r">{e(na_)}</th>'
+                           f'<th class="r">{e(nb_)}</th></tr>{zl}</table></div>'
+                           + (f'<p class="small muted" style="margin-top:8px">Nur in {e(na_)}: {e(nur)}.</p>' if nur else "")
+                           + (f'<p class="small muted" style="margin-top:0">Nur in {e(nb_)}: {e(nur2)}.</p>' if nur2 else ""))
+                    with u2:
+                        sek_ = [x for x in U["sektoren"] if x["a"] > .005 or x["b"] > .005]
+                        fig_u = go.Figure()
+                        for nm_, key_, f_ in [(na_, "a", C["gold"]), (nb_, "b", C["mdax"])]:
+                            fig_u.add_trace(go.Bar(y=[x["name"] for x in sek_], x=[x[key_] * 100 for x in sek_], name=nm_, orientation="h",
+                                                   marker_color=f_, hovertemplate="%{y}: %{x:.1f} %<extra>" + nm_.replace("%", "") + "</extra>"))
+                        fig_u = chart_stil(fig_u, 30 + 26 * len(sek_))
+                        fig_u.update_layout(barmode="group", bargap=.25, hovermode="closest", legend=dict(y=1.12))
+                        fig_u.update_yaxes(autorange="reversed", gridcolor="rgba(0,0,0,0)")
+                        fig_u.update_xaxes(ticksuffix=" %", showgrid=True, gridcolor=C["grid"])
+                        st.plotly_chart(fig_u, width="stretch", config=CHART_CFG)
+                    md('<p class="small muted">Yahoo liefert nur die zehn größten Positionen und die Branchenverteilung. Die echte Überschneidung '
+                       'über alle Aktien kann etwas höher oder niedriger sein. Für die volle Liste: Factsheet des Anbieters.</p>')
+
+
+def _quelle_merken():
+    einstellung_setzen(depot_quelle=st.session_state.get("depot_quelle") or "Musterdepot")
+
+
+FELD_NAMEN = {"isin": "ISIN", "wkn": "WKN", "name": "Name", "stueck": "Stück", "einstand_stk": "Einstand je Stück", "einstand_ges": "Einstand gesamt",
+              "kurs": "Kurs", "betrag": "Betrag", "datum": "Datum", "typ": "Kauf/Verkauf", "gebuehr": "Gebühr"}
+
+
+def csv_import():
+    """Bank-CSV hochladen, prüfen, zuordnen und als echtes Depot speichern."""
+    md('<p class="muted" style="margin-top:0">Lade die CSV-Datei deiner Bank hoch. Es geht beides: die <b>Depotübersicht</b> '
+       '(Bestand mit Stückzahl und Einstandskurs) oder die <b>Umsatzliste</b> (Käufe und Verkäufe mit Datum). '
+       'Die Datei bleibt auf diesem Rechner, gespeichert wird nur das Ergebnis in <span class="mono">berichte/echtes_depot.json</span>.</p>')
+    up_ = st.file_uploader("CSV-Datei der Bank", type=["csv", "txt"], key="csv_up")
+    c1_, c2_, c3_ = st.columns(3)
+    kd_ = c1_.date_input("Kaufdatum, falls die Datei keins hat", value=dt.date.today() - dt.timedelta(days=365), format="DD.MM.YYYY",
+                         min_value=dt.date(2005, 1, 1), max_value=dt.date.today(), key="csv_kd",
+                         help="Bei einer Depotübersicht steht kein Kaufdatum drin. Ab diesem Tag rechnet der Verlauf.")
+    geb_ = c2_.number_input("Ordergebühr für neue Käufe (€)", min_value=0.0, max_value=50.0, value=1.0, step=0.5, key="csv_geb")
+    vorlage = ("Stück;Bezeichnung;WKN;ISIN;Einstandskurs\n10;iShares Core MSCI World;A0RPWH;IE00B4L5Y983;95,20\n"
+               "5;Siemens;723610;DE0007236101;180,00\n").encode("utf-8")
+    c3_.download_button("Vorlage zum Ausfüllen", vorlage, file_name="depot_vorlage.csv", mime="text/csv", icon=":material/download:",
+                        width="stretch", help="Für Banken ohne CSV-Export (z. B. manche Neobroker): Bestand hier eintragen und hochladen.")
+    if up_ is not None:
+        try:
+            g_ = A.csv_lesen(up_.getvalue())
+        except ValueError as err:
+            st.error(f"Die Datei konnte nicht gelesen werden: {err}")
+            g_ = None
+        if g_:
+            art_ = "Umsatzliste (Käufe und Verkäufe)" if g_["art"] == "umsaetze" else "Depotübersicht (Bestand)"
+            md(f'<p style="margin:8px 0 4px">Erkannt: <b>{art_}</b> mit {len(g_["eintraege"])} Zeilen. Spalten: '
+               + ", ".join(f'{e(v)} → {FELD_NAMEN.get(k, k)}' for k, v in g_["spalten"].items()) + '</p>')
+            if st.button("Wertpapiere zuordnen", type="primary", icon=":material/link:"):
+                with st.spinner("Suche die passenden Wertpapiere (ISIN und WKN) …"):
+                    try:
+                        st.session_state["csv_ergebnis"] = A.depot_aus_csv(g_, kd_, geb_)
+                    except ValueError as err:
+                        st.error(str(err))
+    erg_ = st.session_state.get("csv_ergebnis")
+    if erg_:
+        d_neu, offen_ = erg_
+        zl_ = "".join(f'<tr><td>{e(b["name"])}<br><span class="small muted mono">{e(b.get("isin") or "")}</span></td>'
+                      f'<td class="mono">{e(b["ticker"])}</td><td>{"Kauf" if b["typ"] == "kauf" else "Verkauf"} · {dt.date.fromisoformat(b["datum"]):%d.%m.%Y}</td>'
+                      f'<td class="r">{A.fmt(b["stueck"], nk=4 if b["stueck"] % 1 else 0)}</td><td class="r">{eur(b["kurs"])}</td></tr>'
+                      for b in d_neu["buchungen"])
+        md(f'<div class="card" style="padding:6px 8px;overflow-x:auto;margin-top:8px"><table class="rank"><tr><th>Wertpapier</th><th>Kürzel</th>'
+           f'<th>Buchung</th><th class="r">Stück</th><th class="r">Kurs</th></tr>{zl_}</table></div>')
+        if offen_:
+            st.warning("Nicht zugeordnet: " + ", ".join(x.get("name") or x.get("isin") or "?" for x in offen_) +
+                       ". Diese Zeilen fehlen im Depot. Du kannst sie danach von Hand nachkaufen.")
+        b1_, b2_ = st.columns(2)
+        if b1_.button("Als echtes Depot übernehmen", type="primary", icon=":material/check:", width="stretch"):
+            if os.path.exists(A.ECHTES_DEPOT_DATEI):
+                os.replace(A.ECHTES_DEPOT_DATEI, A.ECHTES_DEPOT_DATEI.replace(".json", f"_alt_{dt.datetime.now():%Y%m%d_%H%M%S}.json"))
+            tmp_ = A.ECHTES_DEPOT_DATEI + ".tmp"
+            with open(tmp_, "w", encoding="utf-8") as f_:
+                json.dump(d_neu, f_, ensure_ascii=False, indent=1)
+            os.replace(tmp_, A.ECHTES_DEPOT_DATEI)
+            st.session_state.pop("csv_ergebnis", None)
+            st.rerun()
+        if b2_.button("Verwerfen", width="stretch"):
+            st.session_state.pop("csv_ergebnis", None)
+            st.rerun()
+
+
 with tab_depot:
-    kopf("Spielgeld, echte Kurse", 'Dein <span class="gold">Musterdepot</span>',
-         "Kaufe und verkaufe mit Spielgeld zu echten Schlusskursen, auch rückwirkend. Sparpläne laufen automatisch mit. "
-         "So siehst du ohne Risiko, wie sich eine Idee entwickelt hätte.")
+    st.segmented_control("Welches Depot?", ["Musterdepot", "Echtes Depot"], required=True, key="depot_quelle",
+                         default=einstellungen().get("depot_quelle") or "Musterdepot", on_change=_quelle_merken, label_visibility="collapsed")
+    if ECHT:
+        kopf("Deine echten Positionen", 'Dein <span class="gold">echtes Depot</span>',
+             "Aus der CSV-Datei deiner Bank eingelesen. Hier laufen Depot-Check, Verlauf und Steuer-Simulation mit deinen echten Positionen. "
+             "Zum Ausprobieren wechselst du oben zurück ins Musterdepot.")
+    else:
+        kopf("Spielgeld, echte Kurse", 'Dein <span class="gold">Musterdepot</span>',
+             "Kaufe und verkaufe mit Spielgeld zu echten Schlusskursen, auch rückwirkend. Sparpläne laufen automatisch mit. "
+             "So siehst du ohne Risiko, wie sich eine Idee entwickelt hätte.")
     depot = A.depot_laden()
-    if depot is None:
+    if ECHT and depot is not None and depot.get("import_art") == "bestand":
+        md(f'<p class="small muted" style="margin-top:-6px">Eingelesen aus einer Depotübersicht am {dt.date.fromisoformat(depot["import_datum"]):%d.%m.%Y}. '
+           f'Weil dort kein Kaufdatum steht, tut der Verlauf so, als wäre alles am {dt.date.fromisoformat(depot["start"]):%d.%m.%Y} zum Einstandskurs gekauft. '
+           'Gewinn und Einstand stimmen, die Kurve und die zeitgewichtete Rendite davor sind nur eine Näherung. '
+           'Mit der Umsatzliste deiner Bank wird es genau.</p>')
+    if ECHT and depot is not None:
+        with st.expander("Neue CSV-Datei einlesen (ersetzt das echte Depot)", icon=":material/upload_file:"):
+            csv_import()
+    if depot is None and ECHT:
+        with st.container(border=True):
+            md('<h3 style="margin:0">Echtes Depot einlesen</h3>')
+            csv_import()
+    elif depot is None:
         with st.container(border=True):
             md('<h3 style="margin:0">Depot eröffnen</h3><p class="small muted">Du kannst das Startdatum auch in die Vergangenheit legen und '
                'dann nachspielen, was seitdem passiert wäre.</p>')
@@ -1049,7 +1485,7 @@ with tab_depot:
             fig = go.Figure()
             if ansicht == "Depotwert":
                 fig.add_trace(go.Scatter(x=Vz.index, y=Vz["wert"], name="Depotwert", line=dict(color=C["gold"], width=2),
-                                         fill="tozeroy", fillcolor="rgba(201,164,92,0.06)", hovertemplate="Depotwert: %{y:,.2f} €<extra></extra>"))
+                                         fill="tozeroy", fillcolor=C["goldfill"], hovertemplate="Depotwert: %{y:,.2f} €<extra></extra>"))
                 fig.add_trace(go.Scatter(x=Vz.index, y=Vz["einzahlungen"], name="Eingezahlt", line=dict(color=C["muted"], width=1.3, dash="dot"),
                                          hovertemplate="Eingezahlt: %{y:,.0f} €<extra></extra>"))
                 fig.add_trace(go.Scatter(x=Vz.index, y=Vz["benchmark_wert"], name=f"Alles in {bm_name}", line=dict(color=C["mdax"], width=1.3),
@@ -1127,10 +1563,10 @@ with tab_depot:
                 st.markdown("### Aufteilung")
                 teile = [(p_["name"], p_["wert"]) for p_ in R["positionen"]] + ([("Bargeld", K["bar"])] if K["bar"] > 0.005 else [])
                 if teile:
-                    palette = [C["gold"], C["mdax"], C["good"], C["orange"], "#b48ad6", "#6fb7c9", C["bad"], "#a3a86b", C["dax"]]
+                    palette = [C["gold"], C["mdax"], C["good"], C["orange"], C["lila"], "#6fb7c9", C["bad"], "#a3a86b", C["dax"]]
                     farben_ = [palette[i % len(palette)] for i in range(len(teile))]
                     if teile[-1][0] == "Bargeld":
-                        farben_[-1] = "#3a4760"
+                        farben_[-1] = C["line"]
                     fig = go.Figure(go.Pie(labels=[t[0] for t in teile], values=[t[1] for t in teile], hole=.68, sort=False,
                                            marker=dict(colors=farben_, line=dict(color=C["bg"], width=2)), textinfo="none",
                                            hovertemplate="%{label}: %{value:,.0f} € (%{percent})<extra></extra>"))
@@ -1417,6 +1853,94 @@ with tab_depot:
                 steuer_bereich(depot, R)
             md(f'<p class="hinweis">Kurse: Schlusskurse von Yahoo Finance, Fremdwährungen in Euro umgerechnet. Die Steuern rechnet der Reiter '
                f'„Steuern“ durch, vom Bargeld werden sie hier nicht abgezogen. Spielgeld, keine echten Orders. Keine Anlage- oder Steuerberatung.</p>')
+
+
+with tab_woche:
+    kopf("Deine Woche", 'Termine & <span class="gold">Wochenbericht</span>',
+         "Wann kommen Quartalszahlen, wann gibt es Dividende? Und was hat sich in der Woche getan? "
+         "Alles für deine Merkliste und dein Depot auf einer Seite.")
+    werte_w = []
+    try:
+        dep_w = A.depot_laden()
+        if dep_w:
+            werte_w = [(p_["ticker"], p_["name"], "Depot") for p_ in lade_depot(json.dumps(dep_w, sort_keys=True))["positionen"]]
+    except Exception:
+        dep_w = None
+    for m_ in merkliste():
+        if m_["ticker"] not in [w[0] for w in werte_w]:
+            werte_w.append((m_["ticker"], m_.get("name") or m_["ticker"], "Merkliste"))
+    mit_kk = st.toggle("Auch die Kaufkandidaten aus der Rangliste zeigen", key="termine_kk")
+    if mit_kk and df_s is not None:
+        for _, z_ in df_s[df_s.urteil == "KAUFKANDIDAT"].iterrows():
+            if z_.ticker not in [w[0] for w in werte_w]:
+                werte_w.append((z_.ticker, z_["name"], "Kaufkandidat"))
+    st.markdown("### Termine")
+    if not werte_w:
+        st.info("Setz Werte auf die Merkliste oder kauf etwas im Depot, dann erscheinen hier ihre Termine.")
+    else:
+        with st.spinner(f"Hole Termine für {len(werte_w)} Werte …"):
+            T = lade_termine(tuple(werte_w))
+        ETF_ = [w for w in werte_w if w[0].endswith(".DE") and any(x in (w[1] or "") for x in ("ETF", "iShares", "Xtrackers", "Vanguard", "Gold", "UCITS"))]
+        if not T:
+            st.caption("Yahoo meldet für diese Werte gerade keine Termine in den nächsten vier Monaten.")
+        else:
+            ART_F = {"zahlen": "mdax", "exdiv": "gold", "zahltag": "good"}
+            monat_ = None
+            html_ = ""
+            WT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
+            MON = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"]
+            for t_ in T:
+                d_ = dt.date.fromisoformat(t_["datum"])
+                if (d_.year, d_.month) != monat_:
+                    monat_ = (d_.year, d_.month)
+                    html_ += f'<div class="eyebrow" style="margin:16px 0 6px">{MON[d_.month - 1]} {d_.year}</div>'
+                vorbei = t_["tage"] < 0
+                wann = "heute" if t_["tage"] == 0 else "morgen" if t_["tage"] == 1 else (f'in {t_["tage"]} Tagen' if t_["tage"] > 0 else f'vor {-t_["tage"]} Tagen')
+                f_ = C[ART_F.get(t_["art"], "muted")]
+                html_ += (f'<div style="display:grid;grid-template-columns:62px minmax(0,1fr) auto;gap:14px;align-items:center;padding:10px 0;'
+                          f'border-bottom:1px solid {C["grid"]};{"opacity:.5" if vorbei else ""}">'
+                          f'<div style="text-align:center;border:1px solid {C["line"]};border-radius:10px;padding:4px 0;background:{C["panel"]}">'
+                          f'<div class="small muted">{WT[d_.weekday()]}</div><div style="font-size:1.25rem;line-height:1.1">{d_.day}.</div></div>'
+                          f'<div><b>{e(t_["name"])}</b> <span class="small muted">· {e(t_["quelle"])}</span><br>'
+                          f'<span style="color:{f_}">{e(t_["text"])}</span>' + (' <span class="small muted">(geschätzt)</span>' if t_.get("geschaetzt") else "")
+                          + (f'<span class="small muted"> · {e(t_["info"])}</span>' if t_.get("info") else "") + '</div>'
+                          f'<div class="small muted" style="text-align:right">{wann}</div></div>')
+            md(f'<div class="card" style="padding:6px 22px 12px">{html_}</div>')
+        md('<p class="small muted" style="margin-top:6px">Termine von Yahoo Finance. Quartalszahlen-Termine sind teils geschätzt und können sich verschieben. '
+           'Bei ETFs meldet Yahoo meist keine Termine.</p>')
+
+    st.write("")
+    st.markdown("### Wochenbericht")
+    md('<p class="muted" style="margin-top:0">So sähe der Bericht aus, der dir jeden Sonntag geschickt werden könnte. '
+       'Das automatische Verschicken ist noch nicht eingeschaltet.</p>')
+    with st.spinner("Stelle den Wochenbericht zusammen …"):
+        B = lade_wochenbericht(json.dumps(dep_w, sort_keys=True) if dep_w else "", json.dumps(merkliste(), sort_keys=True))
+    d_b = B.get("depot")
+    if d_b and "fehler" not in d_b:
+        md('<div class="kpis">' + "".join(
+            f'<div class="kpi"><div class="k">{k}</div><div class="v">{v}</div><div class="u">{u}</div></div>' for k, v, u in [
+                ("Depotwert", eur(d_b["wert"], 0), e(d_b.get("name") or "")),
+                ("Diese Woche", eur(d_b["aenderung"], 0, vorzeichen=True), pz(d_b["aenderung_pct"])),
+                ("Neue 200-Tage-Signale", str(len(B["signale_200"])), "in der Rangliste"),
+                ("Ergebnis geändert", str(len(B["wechsel"])), "Titel in der Rangliste")]) + "</div>")
+    st.write("")
+    w1, w2 = st.columns(2)
+    with w1:
+        zz_ = "".join(f'<div class="treffer"><b>{e(s_["name"])}</b><br><span class="small" style="color:{C["good"] if s_["richtung"] == "über" else C["bad"]}">'
+                      f'{"über" if s_["richtung"] == "über" else "unter"} die 200-Tage-Linie</span> <span class="small muted">· Note {s_["note"]}</span></div>'
+                      for s_ in B["signale_200"][:8]) or '<p class="muted">Keine neuen Signale diese Woche.</p>'
+        md(f'<div class="card"><div class="eyebrow">Neue Signale an der 200-Tage-Linie</div>{zz_}</div>')
+    with w2:
+        zz_ = "".join(f'<div class="treffer"><b>{e(w_["name"])}</b><br>{pill(URTEIL[w_["von"]][1], URTEIL[w_["von"]][0])} '
+                      f'<span class="muted">→</span> {pill(URTEIL[w_["nach"]][1], URTEIL[w_["nach"]][0])} '
+                      f'<span class="small muted">· Note {w_["note_von"]} → {w_["note_nach"]}</span></div>'
+                      for w_ in B["wechsel"][:8]) or '<p class="muted">Kein Titel hat sein Ergebnis geändert.</p>'
+        md(f'<div class="card"><div class="eyebrow">Ergebnis geändert</div>{zz_}</div>')
+    txt_b = A.wochenbericht_text(B)
+    with st.expander("Bericht als Text ansehen", icon=":material/article:"):
+        st.markdown(txt_b)
+    st.download_button("Wochenbericht herunterladen", txt_b.encode("utf-8"), file_name=f"wochenbericht_{B['datum']}.md", mime="text/markdown",
+                       icon=":material/download:")
 
 
 # ---------------------------------------------------------------- Labor
@@ -1721,7 +2245,7 @@ with tab_hebel:
                         zellen += '<td class="r muted">–</td>'
                     else:
                         a_ = min(abs(v), 1.0) * .35 + .04
-                        bg = f"rgba(95,185,140,{a_:.2f})" if v > 0 else f"rgba(224,118,109,{a_:.2f})" if v < 0 else "transparent"
+                        bg = _rgba(C["good"], round(a_, 2)) if v > 0 else _rgba(C["bad"], round(a_, 2)) if v < 0 else "transparent"
                         zellen += f'<td class="r mono small" style="background:{bg}">{"+" if v > 0 else ""}{v * 100:.0f} %</td>'
                 zeilen += f'<tr><td class="mono small">{jahr}</td>{zellen}</tr>'
             md(f'<div class="card" style="padding:6px 8px;overflow-x:auto"><table class="rank"><tr><th>Jahr</th>{kopf_}</tr>{zeilen}</table></div>')
@@ -1856,7 +2380,7 @@ with tab_hamster:
             st.write("")
             st.markdown(f"### {h['etf']} seit Phasenbeginn")
             fig = go.Figure(go.Scatter(x=list(ab.index), y=ab.values, line=dict(color=PHASE[phase], width=2),
-                                       fill="tozeroy", fillcolor="rgba(201,164,92,0.07)", name="Kurs",
+                                       fill="tozeroy", fillcolor=C["goldfill"], name="Kurs",
                                        hovertemplate="%{y:,.2f} €<extra></extra>"))
             fig.update_yaxes(range=[ab.min() * 0.98, ab.max() * 1.02], title="€")
             st.plotly_chart(linie(chart_stil(fig, 280)), width="stretch", config=CHART_CFG)

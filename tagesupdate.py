@@ -205,6 +205,64 @@ def paket():
     return ziel
 
 
+FONDS_BELIEBT = {"EUNL.DE": "MSCI World", "VGWL.DE": "FTSE All-World", "SXR8.DE": "S&P 500", "SXRV.DE": "Nasdaq 100",
+                 "IS3N.DE": "Schwellenländer", "EXS1.DE": "DAX", "EXS3.DE": "MDAX", "XDWT.DE": "MSCI World IT",
+                 "IUSN.DE": "MSCI World Small Cap", "EXSA.DE": "Stoxx Europe 600"}
+
+
+def zusatz_daten(daten, screener_df=None):
+    """Vorschau-Add-ons für die iPad-Seite: Notenverlauf, Termine, Wochenbericht, ETF-Zusammensetzung."""
+    out = {}
+    try:
+        out["verlauf"] = A.notenverlauf_web()
+    except Exception as err:
+        print("  Notenverlauf:", err)
+    # Termine: Depot, Merkliste und Kaufkandidaten
+    werte = []
+    dep = A.depot_laden()
+    try:
+        if dep:
+            werte = [(p_["ticker"], p_["name"], "Depot") for p_ in A.depot_berechnen(dep)["positionen"]]
+    except Exception:
+        pass
+    try:
+        with open(os.path.join(A.REPORT_DIR, "merkliste.json"), encoding="utf-8") as f:
+            merk = json.load(f)
+    except Exception:
+        merk = []
+    for m in merk:
+        if m["ticker"] not in [w[0] for w in werte]:
+            werte.append((m["ticker"], m.get("name") or m["ticker"], "Merkliste"))
+    if screener_df is not None:
+        for z in screener_df[screener_df.urteil == "KAUFKANDIDAT"].to_dict("records"):
+            if z["ticker"] not in [w[0] for w in werte]:
+                werte.append((z["ticker"], z["name"], "Kaufkandidat"))
+    for t in daten:
+        if t["ticker"] not in [w[0] for w in werte]:
+            werte.append((t["ticker"], t["name"], "Analyse"))
+    try:
+        out["termine"] = A.terminkalender(werte, tage_zurueck=7, tage_vor=120)
+    except Exception as err:
+        print("  Termine:", err)
+    try:
+        b = A.wochenbericht(dep, merk)
+        out["wochenbericht"] = dict(b, text=A.wochenbericht_text(b))
+    except Exception as err:
+        print("  Wochenbericht:", err)
+    fonds = {}
+    etfs = dict(FONDS_BELIEBT)
+    for t in daten:
+        if t.get("etf"):
+            etfs.setdefault(t["ticker"], t["name"])
+    for t, n in etfs.items():
+        f = A.fonds_daten(t)
+        if f:
+            fonds[t] = dict(name=n, top={s: [v["name"], round(v["anteil"], 4)] for s, v in f["top"].items()},
+                            sek={A.SEKTOR_DE.get(k, k): round(v, 4) for k, v in f["sektoren"].items()})
+    out["fonds"] = fonds
+    return out
+
+
 def main():
     heute = dt.date.today()
     print("1/4 Screener ...", flush=True)
@@ -240,6 +298,8 @@ def main():
                markt=markt_text(df, beispiel), laufband=A.laufband(), labor=labor_daten(),
                regeln=dict(kauf=A.SCHWELLE_KAUF, beob=A.SCHWELLE_BEOBACHTEN, gruen=A.AMPEL_GRUEN, gelb=A.AMPEL_GELB,
                            minpos=A.MIN_POSITION_EUR))
+    print("   Zusatz: Notenverlauf, Termine, Wochenbericht, ETF-Zusammensetzung ...", flush=True)
+    out.update(zusatz_daten(daten, df))
     os.makedirs(WEB, exist_ok=True)
     with open(os.path.join(WEB, "data.json"), "w", encoding="utf-8") as f:
         json.dump(sauber(out), f, ensure_ascii=False, allow_nan=False)
@@ -254,5 +314,22 @@ def main():
           f"Markt-Ampel {out['markt']['ampel']}")
 
 
+def nur_zusatz():
+    """Nur die Zusatzdaten an eine vorhandene web/data.json hängen (schnell, ohne Screener)."""
+    import glob
+    import pandas as pd
+    with open(os.path.join(WEB, "data.json"), encoding="utf-8") as f:
+        out = json.load(f)
+    dateien = sorted(glob.glob(os.path.join(A.REPORT_DIR, "screener_*.json")))
+    df = pd.read_json(dateien[-1]) if dateien else None
+    out.update(zusatz_daten(out["titel"], df))
+    with open(os.path.join(WEB, "data.json"), "w", encoding="utf-8") as f:
+        json.dump(sauber(out), f, ensure_ascii=False, allow_nan=False)
+    print("Zusatzdaten ergänzt:", ", ".join(k for k in ("verlauf", "termine", "wochenbericht", "fonds") if k in out))
+
+
 if __name__ == "__main__":
-    main()
+    if "--nur-zusatz" in sys.argv:
+        nur_zusatz()
+    else:
+        main()

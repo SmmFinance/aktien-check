@@ -17,11 +17,14 @@ Klappt der Start nicht, steht der Grund in `berichte/app_log.txt`.
 
 ## Die Seiten der App
 - **Entdecken**: Favoriten des Tages, neue Signale an der 200-Tage-Linie (Merkliste und Depot), Rangliste und deine Merkliste.
-- **Analyse**: Suche nach Name, WKN, ISIN oder Ticker, dann Urteil, Kennzahlen, Kursverlauf, Vergleich mit einem Index, Sparplan-Rückblick und andere Aktien aus derselben Branche.
-- **Musterdepot**: Spielgeld-Depot mit echten Schlusskursen, rückwirkenden Käufen, Sparplänen und Dividenden, Depot-Check (Klumpenrisiko, 200-Tage-Linie), Rendite pro Jahr, Dividenden-Übersicht und CSV-Export. Gespeichert in `berichte/musterdepot.json`.
+- **Analyse**: Suche nach Name, WKN, ISIN oder Ticker, dann Urteil, Notenverlauf der letzten Wochen, Kennzahlen, Kursverlauf, Vergleich mit einem Index, Sparplan-Rückblick und andere Aktien aus derselben Branche.
+- **Vergleich**: 2 bis 4 Aktien oder ETFs nebeneinander (Note, Kennzahlen, Kursverlauf), bei zwei ETFs dazu die Überschneidung (Top 10 und Branchen).
+- **Musterdepot**: Spielgeld-Depot mit echten Schlusskursen, rückwirkenden Käufen, Sparplänen und Dividenden, Depot-Check (Klumpenrisiko, 200-Tage-Linie), Rendite pro Jahr, Dividenden-Übersicht und CSV-Export. Gespeichert in `berichte/musterdepot.json`. Oben umschaltbar auf **Echtes Depot**: CSV der Bank (Depotübersicht oder Umsatzliste) einlesen, gespeichert in `berichte/echtes_depot.json`.
+- **Termine & Bericht**: Quartalszahlen und Dividendentermine für Merkliste und Depot, dazu der Wochenbericht zum Herunterladen.
 - **Labor**: zwei Strategien seit 2004 vergleichen, auch als Sparplan, dazu ein Sparrechner.
 - **Hebelchinese**: zeigt, was ein Hebel (1× bis 10×) aus einem Wert gemacht hätte, mit Zinsen, Kosten und Reset, wie oft sich ein Kauf über 1, 3 oder 5 Jahre gelohnt hätte, dazu ein Knock-out-Rechner für echte Scheine.
 - **ETF-Hamster** und **So funktioniert's**.
+- **Design**: Knopf oben rechts, fünf Farbdesigns. Die Wahl steht in `berichte/einstellungen.json`.
 
 ## Über Claude oder per Kommandozeile
 Schreib im Projekt einfach z.B. **„Analysiere SAP“** oder **„Hamster-Check“**.

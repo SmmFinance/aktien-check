@@ -1930,3 +1930,552 @@ if __name__ == "__main__":
         print(df[["ticker", "name", "urteil", "note", "ampel", "ueber_200"]].head(25).to_string())
     else:
         analyse(a.ziel, a.frei, a.news)
+
+
+# ================================================================ Vorschau-Add-ons (27.12.)
+# Notenverlauf, Terminkalender, Direktvergleich, ETF-Überschneidung, Wochenbericht, echtes Depot per CSV
+
+# ---------------------------------------------------------------- Notenverlauf
+STANDARD_GEWICHTE_AKTIE = {"Bewertung": 25, "Profitabilität": 15, "Wachstum": 30, "Bilanz": 5, "Kurstrend": 20, "Analysten": 5}
+GEWICHTE_GEAENDERT = "2026-12-27"   # ab hier gelten die neuen Standard-Gewichte
+
+
+def screener_dateien():
+    import glob
+    return sorted(glob.glob(os.path.join(REPORT_DIR, "screener_*.json")))
+
+
+_VERLAUF_CACHE = {}
+
+
+def screener_verlauf():
+    """Alle gespeicherten Tages-Ranglisten als eine Tabelle (eine Zeile je Titel und Tag).
+    Die Note wird aus den gespeicherten Teilnoten mit den heutigen Standard-Gewichten neu gerechnet,
+    damit alte und neue Tage vergleichbar sind."""
+    dateien = screener_dateien()
+    key = tuple((d, os.path.getmtime(d)) for d in dateien)
+    if _VERLAUF_CACHE.get("key") == key:
+        return _VERLAUF_CACHE["df"]
+    zeilen = []
+    for d in dateien:
+        datum = os.path.basename(d)[9:19]
+        try:
+            with open(d, encoding="utf-8") as f:
+                liste = _json.load(f)
+        except Exception:
+            continue
+        for x in liste:
+            teil = x.get("teil") or {}
+            neu = note_mit_gewichten(teil, STANDARD_GEWICHTE_AKTIE) if set(teil) <= set(STANDARD_GEWICHTE_AKTIE) else None
+            note = round(neu) if neu is not None else x.get("note")
+            if note is None:
+                continue
+            sig = {"ueber": bool(x.get("ueber_200"))} if x.get("ueber_200") is not None else None
+            urteil, _ = urteil_bestimmen(note, x.get("abdeckung") or 0, sig)
+            zeilen.append(dict(datum=datum, ticker=x["ticker"], name=x.get("name"), note=note, note_damals=x.get("note"),
+                               urteil=urteil, urteil_damals=x.get("urteil"), kurs=x.get("kurs"), ueber_200=x.get("ueber_200"),
+                               abstand_200=x.get("abstand_200"), ampel=x.get("ampel"), **{f"t_{k}": v for k, v in teil.items()}))
+    df = pd.DataFrame(zeilen)
+    if len(df):
+        df["datum"] = pd.to_datetime(df["datum"])
+    _VERLAUF_CACHE.update(key=key, df=df)
+    return df
+
+
+def notenverlauf(ticker):
+    """Verlauf der Note eines Titels aus den Tages-Ranglisten (leer, wenn er nicht in der Rangliste ist)."""
+    df = screener_verlauf()
+    if not len(df):
+        return df
+    return df[df.ticker == ticker].sort_values("datum").reset_index(drop=True)
+
+
+def notenverlauf_text(v):
+    """Ein Satz, was sich getan hat."""
+    if len(v) < 2:
+        return "Noch zu wenig Tage gespeichert."
+    a, b = v.iloc[0], v.iloc[-1]
+    d = int(b.note - a.note)
+    satz = (f"Seit {a.datum:%d.%m.} ist die Note von {a.note:.0f} auf {b.note:.0f} "
+            + ("gestiegen" if d > 0 else "gefallen" if d < 0 else "gleich geblieben") + ".")
+    wechsel = v[v.urteil != v.urteil.shift()].iloc[1:]
+    if len(wechsel):
+        w = wechsel.iloc[-1]
+        satz += f" Letzter Wechsel des Ergebnisses am {w.datum:%d.%m.}: jetzt {URTEIL_TEXT.get(w.urteil, w.urteil)}."
+    # Welche Teilnote hat sich am stärksten bewegt?
+    teile = [c for c in v.columns if c.startswith("t_")]
+    bew = {c[2:]: (b[c] - a[c]) for c in teile if pd.notna(a.get(c)) and pd.notna(b.get(c))}
+    if bew:
+        g, x = max(bew.items(), key=lambda kv: abs(kv[1]))
+        if abs(x) >= 5:
+            satz += f" Am meisten bewegt hat sich {g} ({x:+.0f} Punkte)."
+    return satz
+
+
+URTEIL_TEXT = {"KAUFKANDIDAT": "Kaufkandidat", "BEOBACHTEN": "Beobachten", "FINGER WEG": "Finger weg",
+               "ZU WENIG DATEN": "Zu wenig Daten", "WARTEN AUF TREND": "Warten auf Trend"}
+
+
+def urteil_wechsel(tage=7):
+    """Titel, deren Ergebnis sich in den letzten `tage` Kalendertagen geändert hat."""
+    df = screener_verlauf()
+    if not len(df):
+        return []
+    ende = df.datum.max()
+    jetzt = df[df.datum == ende].set_index("ticker")
+    frueher = df[df.datum <= ende - pd.Timedelta(days=tage)]
+    if not len(frueher):
+        frueher = df[df.datum == df.datum.min()]
+    vorher = frueher[frueher.datum == frueher.datum.max()].set_index("ticker")
+    out = []
+    for t, z in jetzt.iterrows():
+        if t in vorher.index and vorher.loc[t, "urteil"] != z.urteil:
+            out.append(dict(ticker=t, name=z["name"], von=vorher.loc[t, "urteil"], nach=z.urteil,
+                            note_von=int(vorher.loc[t, "note"]), note_nach=int(z.note), seit=vorher.loc[t, "datum"].date().isoformat()))
+    rang = {"KAUFKANDIDAT": 0, "WARTEN AUF TREND": 1, "BEOBACHTEN": 2, "FINGER WEG": 3, "ZU WENIG DATEN": 4}
+    return sorted(out, key=lambda x: (rang.get(x["nach"], 9), -x["note_nach"]))
+
+
+def notenverlauf_web():
+    """Kompakter Verlauf für die iPad-Seite: Datumsliste und je Titel die Noten (None, wo er fehlt)."""
+    df = screener_verlauf()
+    if not len(df):
+        return {}
+    daten = sorted(df.datum.unique())
+    piv = df.pivot_table(index="ticker", columns="datum", values="note", aggfunc="last").reindex(columns=daten)
+    return dict(d=[pd.Timestamp(x).strftime("%Y-%m-%d") for x in daten],
+                n={t: [None if pd.isna(v) else int(v) for v in row] for t, row in piv.iterrows()},
+                wechsel=urteil_wechsel(7), geaendert=GEWICHTE_GEAENDERT)
+
+
+# ---------------------------------------------------------------- Terminkalender
+_TERMINE = {}
+
+
+def termine(ticker):
+    """Nächste Termine eines Werts von Yahoo: Quartalszahlen, Ex-Dividende, Dividendenzahlung."""
+    if ticker in _TERMINE and time.time() - _TERMINE[ticker][0] < 6 * 3600:
+        return _TERMINE[ticker][1]
+    out = []
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            c = yf.Ticker(ticker).calendar or {}
+    except Exception:
+        c = {}
+
+    def _datum(x):
+        if isinstance(x, (list, tuple)):
+            x = x[0] if x else None
+        try:
+            return pd.Timestamp(x).date() if x is not None else None
+        except Exception:
+            return None
+    e_ = _datum(c.get("Earnings Date"))
+    if e_:
+        out.append(dict(datum=e_.isoformat(), art="zahlen", text="Quartalszahlen", geschaetzt=bool(c.get("Is Earnings Date Estimate")),
+                        info=(f"Erwarteter Gewinn je Aktie {c['Earnings Average']:.2f}".replace(".", ",") if isinstance(c.get("Earnings Average"), (int, float)) else "")))
+    x_ = _datum(c.get("Ex-Dividend Date"))
+    if x_:
+        out.append(dict(datum=x_.isoformat(), art="exdiv", text="Ex-Dividende", geschaetzt=False,
+                        info="Wer am Vortag hält, bekommt die Dividende"))
+    z_ = _datum(c.get("Dividend Date"))
+    if z_:
+        out.append(dict(datum=z_.isoformat(), art="zahltag", text="Dividende wird gezahlt", geschaetzt=False, info=""))
+    _TERMINE[ticker] = (time.time(), out)
+    return out
+
+
+def terminkalender(werte, tage_zurueck=7, tage_vor=120):
+    """Termine für eine Liste von (ticker, name, quelle). Sortiert, nur im Fenster.
+    Liegt ein Ex-Tag in der Vergangenheit, schätzt die Funktion den nächsten aus dem Abstand der letzten Dividenden nicht,
+    sondern lässt ihn weg (Yahoo liefert oft nur den letzten)."""
+    heute = dt.date.today()
+    alle = []
+    for t, name, quelle in werte:
+        for x in termine(t):
+            d = dt.date.fromisoformat(x["datum"])
+            if heute - dt.timedelta(days=tage_zurueck) <= d <= heute + dt.timedelta(days=tage_vor):
+                alle.append(dict(x, ticker=t, name=name, quelle=quelle, tage=(d - heute).days))
+    return sorted(alle, key=lambda x: (x["datum"], x["name"] or ""))
+
+
+# ---------------------------------------------------------------- ETF-Überschneidung
+_FONDS = {}
+SEKTOR_DE = {"technology": "Technologie", "financial_services": "Finanzen", "healthcare": "Gesundheit", "consumer_cyclical": "Konsum (zyklisch)",
+             "communication_services": "Kommunikation", "industrials": "Industrie", "consumer_defensive": "Basiskonsum", "energy": "Energie",
+             "basic_materials": "Rohstoffe", "realestate": "Immobilien", "utilities": "Versorger"}
+
+
+def fonds_daten(ticker):
+    """Top-10-Positionen und Branchen eines ETFs von Yahoo (Anteile 0..1)."""
+    if ticker in _FONDS:
+        return _FONDS[ticker]
+    out = None
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            fd = yf.Ticker(ticker).funds_data
+            th = fd.top_holdings
+            top = {str(s): dict(name=str(r["Name"]), anteil=float(r["Holding Percent"])) for s, r in th.iterrows()} if th is not None and len(th) else {}
+            sek = {k: float(v) for k, v in (fd.sector_weightings or {}).items() if v is not None}
+        if top or sek:
+            out = dict(top=top, sektoren=sek)
+    except Exception:
+        out = None
+    _FONDS[ticker] = out
+    return out
+
+
+def etf_ueberschneidung(t1, t2):
+    """Wie ähnlich sind zwei ETFs? Auf Basis der Top 10 und der Branchenverteilung (mehr gibt Yahoo nicht her)."""
+    a, b = fonds_daten(t1), fonds_daten(t2)
+    if not a or not b:
+        return None
+    gemeinsam = []
+    for s in set(a["top"]) & set(b["top"]):
+        gemeinsam.append(dict(symbol=s, name=a["top"][s]["name"], a=a["top"][s]["anteil"], b=b["top"][s]["anteil"],
+                              beide=min(a["top"][s]["anteil"], b["top"][s]["anteil"])))
+    gemeinsam.sort(key=lambda x: -x["beide"])
+    nur_a = sorted([dict(symbol=s, **v) for s, v in a["top"].items() if s not in b["top"]], key=lambda x: -x["anteil"])
+    nur_b = sorted([dict(symbol=s, **v) for s, v in b["top"].items() if s not in a["top"]], key=lambda x: -x["anteil"])
+    sek = sorted(set(a["sektoren"]) | set(b["sektoren"]), key=lambda k: -(a["sektoren"].get(k, 0) + b["sektoren"].get(k, 0)))
+    sektoren = [dict(name=SEKTOR_DE.get(k, k), a=a["sektoren"].get(k, 0.0), b=b["sektoren"].get(k, 0.0)) for k in sek]
+    branchen_gleich = sum(min(x["a"], x["b"]) for x in sektoren)
+    top_gleich = sum(x["beide"] for x in gemeinsam)
+    if branchen_gleich >= .85 and len(gemeinsam) >= 7:
+        urteil = "Sehr ähnlich. Beide zusammen bringen kaum mehr Streuung als einer allein."
+    elif branchen_gleich >= .7 or len(gemeinsam) >= 5:
+        urteil = "Deutliche Überschneidung. Die größten Positionen und Branchen sind ähnlich."
+    elif len(gemeinsam) >= 2:
+        urteil = "Teilweise Überschneidung. Die beiden ergänzen sich etwas."
+    else:
+        urteil = "Kaum Überschneidung bei den großen Positionen. Die beiden ergänzen sich gut."
+    return dict(gemeinsam=gemeinsam, nur_a=nur_a, nur_b=nur_b, sektoren=sektoren, branchen_gleich=branchen_gleich,
+                top_gleich=top_gleich, top_a=sum(v["anteil"] for v in a["top"].values()), top_b=sum(v["anteil"] for v in b["top"].values()),
+                anzahl_gemeinsam=len(gemeinsam), urteil=urteil)
+
+
+# ---------------------------------------------------------------- Wochenbericht
+def wochenbericht(depot=None, merkliste=None, tage=7):
+    """Kurzer Wochenrückblick als Dict (App und Datei nutzen dasselbe)."""
+    heute = dt.date.today()
+    out = dict(datum=heute.isoformat(), von=(heute - dt.timedelta(days=tage)).isoformat())
+    # Depot
+    if depot:
+        try:
+            R = depot_berechnen(depot)
+            v = R["verlauf"]
+            ende, e_ende = float(v["wert"].iloc[-1]), float(v["einzahlungen"].iloc[-1])
+            vor = v[v.index <= pd.Timestamp(heute - dt.timedelta(days=tage))]
+            a_ = vor.iloc[-1] if len(vor) else v.iloc[0]
+            anfang, e_anf = float(a_["wert"]), float(a_["einzahlungen"])
+            aend = (ende - anfang) - (e_ende - e_anf)   # Ein- und Auszahlungen zählen nicht als Gewinn
+            pos = [dict(name=p_["name"], ticker=p_["ticker"], wert=p_["wert"], gewinn_pct=p_["gewinn_pct"] or 0.0) for p_ in R["positionen"]]
+            out["depot"] = dict(wert=ende, anfang=anfang, aenderung=aend, aenderung_pct=aend / anfang if anfang else None,
+                                einzahlungen_woche=e_ende - e_anf, positionen=pos, name=depot.get("name"))
+        except Exception as err:
+            out["depot"] = dict(fehler=str(err)[:200])
+    # Signale aus den Ranglisten: 200-Tage-Linie gekreuzt
+    df = screener_verlauf()
+    sig = []
+    if len(df):
+        ende = df.datum.max()
+        jetzt = df[df.datum == ende].set_index("ticker")
+        alt = df[df.datum <= ende - pd.Timedelta(days=tage)]
+        if len(alt):
+            alt = alt[alt.datum == alt.datum.max()].set_index("ticker")
+            for t, z in jetzt.iterrows():
+                if t in alt.index and pd.notna(z.ueber_200) and pd.notna(alt.loc[t, "ueber_200"]) and bool(z.ueber_200) != bool(alt.loc[t, "ueber_200"]):
+                    sig.append(dict(ticker=t, name=z["name"], richtung="über" if z.ueber_200 else "unter", note=int(z.note)))
+        out["stand_rangliste"] = ende.date().isoformat()
+        top = jetzt.sort_values("note", ascending=False).head(5)
+        out["top5"] = [dict(ticker=t, name=z["name"], note=int(z.note), urteil=z.urteil) for t, z in top.iterrows()]
+    out["signale_200"] = sorted(sig, key=lambda x: (x["richtung"] != "über", -x["note"]))
+    out["wechsel"] = urteil_wechsel(tage)
+    # Termine der nächsten 14 Tage für Depot und Merkliste
+    werte = []
+    if depot:
+        try:
+            for p_ in depot_berechnen(depot)["positionen"]:
+                werte.append((p_["ticker"], p_["name"], "Depot"))
+        except Exception:
+            pass
+    for m in merkliste or []:
+        if not any(w[0] == m["ticker"] for w in werte):
+            werte.append((m["ticker"], m.get("name") or m["ticker"], "Merkliste"))
+    out["termine"] = terminkalender(werte, tage_zurueck=0, tage_vor=14)
+    return out
+
+
+def wochenbericht_text(b):
+    """Der Bericht als Markdown-Text (zum Lesen, Speichern oder später zum Versenden)."""
+    z = [f"# Wochenbericht vom {dt.date.fromisoformat(b['datum']):%d.%m.%Y}", ""]
+    d = b.get("depot")
+    if d and "fehler" not in d:
+        z.append("## Dein Depot")
+        if d.get("aenderung") is not None:
+            z.append(f"Wert {fmt_eur(d['wert'])}, in der Woche {fmt_eur(d['aenderung'], True)} ({pct_de(d['aenderung_pct'])})"
+                     + (f", dazu {fmt_eur(d['einzahlungen_woche'])} eingezahlt." if abs(d.get('einzahlungen_woche') or 0) > 0.005 else "."))
+        else:
+            z.append(f"Wert {fmt_eur(d['wert'])}.")
+        for p_ in sorted(d["positionen"], key=lambda x: -x["wert"]):
+            z.append(f"- {p_['name']}: {fmt_eur(p_['wert'])} ({pct_de(p_['gewinn_pct'])} seit Kauf)")
+        z.append("")
+    z.append("## Neue Signale an der 200-Tage-Linie")
+    if b["signale_200"]:
+        for s in b["signale_200"]:
+            z.append(f"- {s['name']} ist {s['richtung']} die 200-Tage-Linie gegangen (Note {s['note']}).")
+    else:
+        z.append("- Keine neuen Signale diese Woche.")
+    z.append("")
+    z.append("## Ergebnis geändert")
+    if b["wechsel"]:
+        for w in b["wechsel"][:12]:
+            z.append(f"- {w['name']}: {URTEIL_TEXT.get(w['von'], w['von'])} → {URTEIL_TEXT.get(w['nach'], w['nach'])} (Note {w['note_von']} → {w['note_nach']})")
+        if len(b["wechsel"]) > 12:
+            z.append(f"- und {len(b['wechsel']) - 12} weitere")
+    else:
+        z.append("- Keine Änderungen.")
+    z.append("")
+    if b.get("top5"):
+        z.append(f"## Die 5 besten Noten (Stand {dt.date.fromisoformat(b['stand_rangliste']):%d.%m.})")
+        for i, t in enumerate(b["top5"], 1):
+            z.append(f"{i}. {t['name']}: Note {t['note']}, {URTEIL_TEXT.get(t['urteil'], t['urteil'])}")
+        z.append("")
+    z.append("## Termine der nächsten 14 Tage")
+    if b["termine"]:
+        for t in b["termine"]:
+            z.append(f"- {dt.date.fromisoformat(t['datum']):%a %d.%m.}: {t['name']} ({t['quelle']}), {t['text']}" + (" (geschätzt)" if t.get("geschaetzt") else ""))
+    else:
+        z.append("- Keine Termine bei Depot und Merkliste.")
+    z += ["", "_Automatisch erstellt vom Aktien-Check. Keine Anlageberatung._"]
+    wt = {"Mon": "Mo", "Tue": "Di", "Wed": "Mi", "Thu": "Do", "Fri": "Fr", "Sat": "Sa", "Sun": "So"}
+    txt = "\n".join(z)
+    for en, de in wt.items():
+        txt = txt.replace(en + " ", de + " ")
+    return txt
+
+
+def pct_de(x):
+    return f"{x * 100:+.1f} %".replace(".", ",").replace("-", "−") if x is not None else "–"
+
+
+def fmt_eur(x, vorzeichen=False):
+    s = f"{abs(x):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return (("+" if x >= 0 else "−") if vorzeichen else ("−" if x < 0 else "")) + s + " €"
+
+
+# ---------------------------------------------------------------- Echtes Depot per CSV
+ECHTES_DEPOT_DATEI = os.path.join(REPORT_DIR, "echtes_depot.json")
+
+
+def _zahl_de(x):
+    """'1.234,56' / '1234.56' / '1,5' / '-12,30 €' -> float."""
+    if x is None:
+        return None
+    if isinstance(x, (int, float)):
+        return None if (isinstance(x, float) and math.isnan(x)) else float(x)
+    s = str(x).strip().replace("€", "").replace("EUR", "").replace("Stk.", "").replace("Stück", "").replace("\u00a0", "").replace(" ", "")
+    s = s.replace("−", "-")
+    if not s or s in ("-", "--"):
+        return None
+    if "," in s and "." in s:
+        if s.rfind(",") > s.rfind("."):
+            s = s.replace(".", "").replace(",", ".")
+        else:
+            s = s.replace(",", "")
+    elif "," in s:
+        s = s.replace(".", "").replace(",", ".")
+    elif s.count(".") > 1:
+        s = s.replace(".", "")
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def _datum_de(x):
+    s = str(x or "").strip().split(" ")[0].split("T")[0]
+    for f in ("%d.%m.%Y", "%d.%m.%y", "%Y-%m-%d", "%d/%m/%Y"):
+        try:
+            return dt.datetime.strptime(s, f).date()
+        except ValueError:
+            continue
+    return None
+
+
+SPALTEN = {
+    "isin": ["isin"],
+    "wkn": ["wkn"],
+    "name": ["bezeichnung", "wertpapiername", "wertpapier", "name", "titel", "produkt", "instrument"],
+    "stueck": ["stück/nom", "stück", "stueck", "anzahl", "nominale", "nominal", "menge", "bestand", "quantity", "shares"],
+    "einstand_stk": ["einstandskurs", "kaufkurs", "durchschn", "ø-kaufkurs", "kaufpreis", "einstandspreis", "avg"],
+    "einstand_ges": ["einstandswert", "kaufwert", "einstand gesamt", "investiert", "kaufsumme"],
+    "kurs": ["kurs", "preis", "price", "ausführungskurs"],
+    "betrag": ["betrag", "summe", "amount", "gesamt", "wert"],
+    "datum": ["datum", "handelstag", "ausführungstag", "valuta", "date", "buchungstag", "schlusstag"],
+    "typ": ["transaktionsart", "buchungsart", "geschäftsart", "art", "typ", "type", "transaktion", "richtung", "vorgang"],
+    "gebuehr": ["gebühr", "gebuehr", "provision", "entgelt", "kosten", "fee"],
+}
+
+
+def _spalten_finden(kopf):
+    """Ordnet Spaltenüberschriften den Feldern zu (Teilwort, Groß/klein egal). Jede Spalte nur einmal."""
+    norm = [str(k).strip().lower() for k in kopf]
+    out, belegt = {}, set()
+    for feld in ["isin", "wkn", "einstand_ges", "einstand_stk", "stueck", "datum", "typ", "gebuehr", "name", "kurs", "betrag"]:
+        for wort in SPALTEN[feld]:
+            for i, k in enumerate(norm):
+                if i not in belegt and (k == wort or wort in k):
+                    out[feld] = i
+                    belegt.add(i)
+                    break
+            if feld in out:
+                break
+    return out
+
+
+def csv_lesen(roh):
+    """Liest eine Bank-CSV (Text). Erkennt Trennzeichen, Kopfzeile, deutsches Zahlenformat
+    und ob es eine Bestandsliste (Positionen) oder eine Umsatzliste (Käufe/Verkäufe) ist."""
+    import csv
+    import io
+    if isinstance(roh, bytes):
+        for enc in ("utf-8-sig", "cp1252", "latin-1"):
+            try:
+                roh = roh.decode(enc)
+                break
+            except UnicodeDecodeError:
+                continue
+    zeilen_roh = [z for z in roh.splitlines() if z.strip()]
+    if not zeilen_roh:
+        raise ValueError("Die Datei ist leer.")
+    probe = "\n".join(zeilen_roh[:30])
+    trenner = max([";", "\t", ","], key=lambda t: probe.count(t))
+    alle = list(csv.reader(io.StringIO("\n".join(zeilen_roh)), delimiter=trenner))
+    # Kopfzeile: erste Zeile mit ISIN/WKN/Bezeichnung und mindestens 3 Spalten
+    kopf_i = None
+    for i, z in enumerate(alle[:40]):
+        t = ";".join(z).lower()
+        if len(z) >= 3 and any(w in t for w in ("isin", "wkn", "bezeichnung", "wertpapier")):
+            kopf_i = i
+            break
+    if kopf_i is None:
+        raise ValueError("Keine Kopfzeile mit ISIN, WKN oder Bezeichnung gefunden.")
+    kopf = alle[kopf_i]
+    sp = _spalten_finden(kopf)
+    if "isin" not in sp and "wkn" not in sp and "name" not in sp:
+        raise ValueError("Keine Spalte für ISIN, WKN oder Name gefunden.")
+    if "stueck" not in sp:
+        raise ValueError("Keine Spalte für die Stückzahl gefunden.")
+    art = "umsaetze" if ("datum" in sp and "typ" in sp) else "bestand"
+    eintraege = []
+    for z in alle[kopf_i + 1:]:
+        if len(z) < len(kopf) - 2:
+            continue
+
+        def feld(f):
+            return z[sp[f]].strip() if f in sp and sp[f] < len(z) else None
+        stk = _zahl_de(feld("stueck"))
+        isin = (feld("isin") or "").upper() or None
+        wkn = (feld("wkn") or "").upper() or None
+        if not stk or not (isin or wkn or feld("name")):
+            continue
+        e = dict(isin=isin if isin and re.fullmatch(r"[A-Z]{2}[A-Z0-9]{9}\d", isin) else None,
+                 wkn=wkn if wkn and re.fullmatch(r"[A-Z0-9]{6}", wkn) else None, name=feld("name"), stueck=abs(stk))
+        kurs = _zahl_de(feld("einstand_stk")) or _zahl_de(feld("kurs"))
+        ges = _zahl_de(feld("einstand_ges")) or (_zahl_de(feld("betrag")) if art == "umsaetze" else None)
+        if not kurs and ges:
+            kurs = abs(ges) / abs(stk)
+        e["kurs"] = kurs
+        e["gebuehr"] = abs(_zahl_de(feld("gebuehr")) or 0.0)
+        if art == "umsaetze":
+            typ = (feld("typ") or "").lower()
+            if any(w in typ for w in ("verkauf", "sell", "abgang")) or (stk < 0):
+                e["typ"] = "verkauf"
+            elif any(w in typ for w in ("kauf", "buy", "sparplan", "zugang", "einbuchung")):
+                e["typ"] = "kauf"
+            else:
+                continue   # Dividenden, Gebühren usw. überspringen
+            e["datum"] = _datum_de(feld("datum"))
+            if not e["datum"]:
+                continue
+        eintraege.append(e)
+    if not eintraege:
+        raise ValueError("Keine Wertpapier-Zeilen erkannt.")
+    return dict(art=art, spalten={f: kopf[i] for f, i in sp.items()}, eintraege=eintraege, trenner=trenner)
+
+
+import re  # noqa: E402  (für csv_lesen)
+_ISIN_TICKER = {}
+
+
+def ticker_zu_kennung(kennung, name=None):
+    """ISIN/WKN/Name -> Yahoo-Kürzel. Deutsche Börse zuerst (wie bei der Suche)."""
+    k = (kennung or name or "").strip()
+    if not k:
+        return None, None
+    if k in _ISIN_TICKER:
+        return _ISIN_TICKER[k]
+    treffer = []
+    for q in [x for x in (kennung, name) if x]:
+        try:
+            treffer += suche(q)
+        except Exception:
+            pass
+        if any(x["symbol"].endswith(".DE") for x in treffer):
+            break
+    t = None
+    if treffer:
+        rang = lambda x: (0 if x["symbol"].endswith(".DE") else 1 if "." not in x["symbol"] else
+                          2 if x["symbol"].endswith(".F") else 3)   # Xetra, Heimatbörse USA, Frankfurt, Rest
+        # Bei Namenssuche nur Treffer nehmen, die zur ersten Fundstelle passen (gleicher Name)
+        erster = treffer[0]
+        passend = [x for x in treffer if x is erster or (x.get("name") or "").split(" ")[0].lower() == (erster.get("name") or "").split(" ")[0].lower()]
+        best = min(passend, key=rang)
+        t = (best["symbol"], best.get("name") or name)
+    _ISIN_TICKER[k] = t or (None, None)
+    return _ISIN_TICKER[k]
+
+
+def depot_aus_csv(gelesen, kaufdatum=None, gebuehr=1.0):
+    """Baut aus der gelesenen CSV ein Depot im gleichen Format wie das Musterdepot.
+    Startkapital = was die Käufe gekostet haben, damit kein Spielgeld übrig bleibt.
+    Bei einer Bestandsliste ohne Kaufdatum wird `kaufdatum` für alle Positionen benutzt."""
+    buchungen, offen = [], []
+    for e in gelesen["eintraege"]:
+        t, n = ticker_zu_kennung(e.get("isin") or e.get("wkn"), e.get("name"))
+        if not t:
+            offen.append(e)
+            continue
+        datum = e.get("datum") or kaufdatum or (dt.date.today() - dt.timedelta(days=365))
+        kurs = e.get("kurs")
+        if not kurs:   # ohne Einstand: Schlusskurs am Kaufdatum
+            try:
+                k = kurse_eur([t], datum)
+                k = k[t].dropna()
+                k = k[k.index >= pd.Timestamp(datum)]
+                kurs = float(k.iloc[0]) if len(k) else None
+            except Exception:
+                kurs = None
+        if not kurs:
+            offen.append(e)
+            continue
+        buchungen.append(dict(datum=datum.isoformat(), typ=e.get("typ", "kauf"), ticker=t, name=e.get("name") or n or t,
+                              stueck=float(e["stueck"]), kurs=float(kurs), gebuehr=float(e.get("gebuehr") or 0.0), isin=e.get("isin")))
+    if not buchungen:
+        raise ValueError("Für keine Zeile wurde ein passendes Wertpapier gefunden.")
+    buchungen.sort(key=lambda b: b["datum"])
+    # Geldfluss nachrechnen: Startkapital so, dass das Konto nie unter 0 fällt
+    stand, tief = 0.0, 0.0
+    for b in buchungen:
+        betrag = b["stueck"] * b["kurs"]
+        stand += (-betrag - b["gebuehr"]) if b["typ"] == "kauf" else (betrag - b["gebuehr"])
+        tief = min(tief, stand)
+    for i, b in enumerate(buchungen, 1):
+        b["id"] = str(i)
+    d = dict(name="Mein echtes Depot", start=buchungen[0]["datum"], startkapital=round(-tief + 0.005, 2), gebuehr=float(gebuehr),
+             benchmark="EUNL.DE", buchungen=buchungen, sparplaene=[], nummer=len(buchungen), echt=True,
+             import_art=gelesen["art"], import_datum=dt.date.today().isoformat())
+    return d, offen
