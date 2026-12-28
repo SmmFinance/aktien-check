@@ -1,10 +1,10 @@
 {
- "version": "2026.12.28.1215",
+ "version": "2026.12.28.1231",
  "dateien": {
   "README.md": "5fa54bc3cc1554380836d58c5f59f9e406d84bd1335671c3bde2176c6b0fa211",
   "aktien_check.pyw": "513dcb2c852679708eaebad1e4386018e0ad638cb92b20ea78dfd49b2821e304",
   "analyse.py": "4e6b5f948a3112f3e4de2b2acd2a4110fd8592cc78434dd568824fffec46a4d5",
-  "app.py": "a7c60d4fc1fe2c938967c46ecf6d099e142a2479aa9c523c5e35b6a337dbcf7d",
+  "app.py": "41a04f6c1188114b1aa1b83d1f4c1392cfff701522ef75bc58acbd122c4eb9ef",
   "icon.ico": "d03cfe8e541c03d32b3a6830102e0adbaad78b6a1fc79314dac5ab049ea6fd21",
   "icon.png": "b8be676db173c20c4b1f436795679242eb59428bbf00a4095065ab9fe5d04d8d",
   "installieren.py": "1da6472fc84458bfe9e4807c68c02dc9aba11846586d5c8e1dd578a046bd23d1",

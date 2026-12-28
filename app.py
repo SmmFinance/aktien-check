@@ -511,6 +511,29 @@ def merkliste_umschalten(ticker, name):
         json.dump(m, f, ensure_ascii=False, indent=1)
 
 
+def notenbalken(nv):
+    """Kleine farbige Balken: eine Säule pro gespeichertem Tag, Höhe = Note, Farbe = Ergebnis-Bereich."""
+    if nv is None or len(nv) < 2:
+        return ""
+    nv = nv.tail(30)
+    lo_, hi_ = float(nv.note.min()), float(nv.note.max())
+    if hi_ - lo_ < 20:   # mindestens 20 Punkte Spanne, damit kleine Schwankungen nicht riesig wirken
+        mitte = (hi_ + lo_) / 2
+        lo_, hi_ = mitte - 10, mitte + 10
+    lo_ -= 4
+    saeulen = "".join(
+        f'<span title="{d:%d.%m.}: Note {n:.0f}" style="flex:1;min-width:3px;border-radius:2px 2px 0 0;'
+        f'height:{max(6, min(100, (n - lo_) / (hi_ - lo_) * 100)):.0f}%;background:{C[score_farbe(n)]};opacity:{.55 if i < len(nv) - 1 else 1}"></span>'
+        for i, (d, n) in enumerate(zip(nv.datum, nv.note)))
+    a, b = int(nv.note.iloc[0]), int(nv.note.iloc[-1])
+    diff = b - a
+    pfeil = f'<span style="color:{C["good"] if diff > 0 else C["bad"] if diff < 0 else C["muted"]}">{"+" if diff > 0 else "−" if diff < 0 else "±"}{abs(diff)}</span>'
+    return (f'<div style="margin:0 0 12px"><div class="eyebrow" style="margin-bottom:4px">Notenverlauf</div>'
+            f'<div style="display:flex;align-items:flex-end;gap:2px;height:34px;border-bottom:1px solid {C["line"]}">{saeulen}</div>'
+            f'<div class="small muted" style="display:flex;justify-content:space-between;margin-top:3px">'
+            f'<span>{nv.datum.iloc[0]:%d.%m.}: {a}</span><span>heute {b} ({pfeil})</span></div></div>')
+
+
 def letzter_screener():
     dateien = sorted(glob.glob(os.path.join(A.REPORT_DIR, "screener_*.json")))
     return (pd.read_json(dateien[-1]), os.path.basename(dateien[-1])[9:19]) if dateien else (None, None)
@@ -593,12 +616,13 @@ with tab_vorschlag:
             for sp, f in zip(spalten, fav):
                 z = df_s[df_s.ticker == f["ticker"]].iloc[0]
                 with sp:
-                    md(f'<div class="card" style="min-height:380px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">'
+                    md(f'<div class="card" style="min-height:440px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">'
                        f'<h3>{e(z["name"])}</h3><span class="mono small muted">{e(z["ticker"])}</span></div>'
                        f'<div class="small muted" style="margin-bottom:12px">{e(z["sektor"] or "")}</div>'
                        f'<div style="display:flex;gap:22px;margin-bottom:12px"><div><div class="eyebrow">Note</div>'
                        f'<div style="font-size:1.6rem;color:{C["good"]}">{int(z["note"])}</div></div>'
                        f'<div><div class="eyebrow">über 200-Tage-Linie</div><div style="font-size:1.6rem">+{z["abstand_200"] * 100:.1f} %</div></div></div>'
+                       f'{notenbalken(lade_notenverlauf(f["ticker"], stand_s))}'
                        f'<p class="small" style="margin:0 0 8px">{e(f["warum"])}</p>'
                        f'<p class="small" style="margin:0;color:{C["bad"]}">Risiko: {e(f["risiko"])}</p></div>')
                     st.button("Analyse öffnen", key="fav_" + f["ticker"], width="stretch", on_click=geh, args=("Analyse",),
